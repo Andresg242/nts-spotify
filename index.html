@@ -18,7 +18,9 @@
   --red:#ff5c5c;
   --ok:#38d977;
 }
+
 * { box-sizing:border-box; }
+
 body {
   margin:0;
   padding:20px 14px 48px;
@@ -27,9 +29,13 @@ body {
   color:var(--text);
   line-height:1.5;
 }
+
 .wrap { max-width:680px; margin:auto; }
+
 h1 { margin:0 0 6px; font-size:1.5rem; }
+
 .sub { color:var(--muted); margin:0 0 20px; }
+
 .card {
   background:var(--card);
   border:1px solid var(--border);
@@ -37,12 +43,14 @@ h1 { margin:0 0 6px; font-size:1.5rem; }
   padding:16px;
   margin-bottom:14px;
 }
+
 label {
   display:block;
   color:var(--muted);
   margin-bottom:8px;
 }
-input, textarea, select {
+
+input, textarea {
   width:100%;
   padding:13px;
   border-radius:10px;
@@ -51,13 +59,15 @@ input, textarea, select {
   color:var(--text);
   font-size:16px;
   margin-bottom:12px;
-}
-textarea {
-  min-height:150px;
-  resize:vertical;
-  line-height:1.7;
   font-family:Arial,sans-serif;
 }
+
+textarea {
+  min-height:100px;
+  resize:vertical;
+  line-height:1.5;
+}
+
 button {
   width:100%;
   padding:15px;
@@ -70,13 +80,16 @@ button {
   color:#08120b;
   margin-bottom:9px;
 }
-button:disabled { opacity:.5; cursor:wait; }
+
+button:disabled { opacity:.5; }
+
 button.secondary {
   background:var(--card2);
   color:var(--text);
   border:1px solid var(--border);
   margin-bottom:0;
 }
+
 button.home {
   background:#263b32;
   color:#38d977;
@@ -84,16 +97,19 @@ button.home {
   margin:15px 0 5px;
   padding:16px;
 }
-.status { color:var(--muted); margin-top:8px; overflow-wrap:anywhere; }
+
+.status { color:var(--muted); margin-top:8px; }
+
 .error-box { color:var(--red); font-weight:bold; }
+
 .success-box {
   background:rgba(29,185,84,.14);
   border:1px solid rgba(29,185,84,.45);
   border-radius:12px;
   padding:15px;
   margin-bottom:14px;
-  overflow-wrap:anywhere;
 }
+
 .success-box a {
   color:#1ed760;
   font-weight:bold;
@@ -101,51 +117,16 @@ button.home {
   display:inline-block;
   margin-top:12px;
 }
+
 .log-list {
   margin:0;
   padding-left:22px;
   font-size:.95rem;
   overflow-wrap:anywhere;
 }
-.log-list li { margin-bottom:5px; }
+
 .found { color:var(--ok); }
 .missing { color:var(--muted); }
-.failed { color:var(--red); }
-.mode-note {
-  color:var(--muted);
-  font-size:.9rem;
-  margin:-3px 0 14px;
-}
-.episode-preview {
-  background:var(--card2);
-  border:1px solid var(--border);
-  border-radius:10px;
-  padding:10px 12px;
-  margin:-3px 0 14px;
-  font-size:.9rem;
-  color:var(--muted);
-}
-.episode-preview ol {
-  margin:0;
-  padding-left:24px;
-}
-.episode-preview li {
-  padding:4px 0;
-  border-bottom:1px solid var(--border);
-  overflow-wrap:anywhere;
-}
-.episode-preview li:last-child { border-bottom:0; }
-.counter {
-  text-align:right;
-  color:var(--muted);
-  font-size:.85rem;
-  margin-top:-8px;
-  margin-bottom:12px;
-}
-.section-title {
-  font-weight:bold;
-  margin:4px 0 10px;
-}
 </style>
 </head>
 
@@ -153,7 +134,7 @@ button.home {
 <div class="wrap">
 
 <h1>NTS → Spotify</h1>
-<p class="sub">Convertí episodios de NTS en playlists de Spotify.</p>
+<p class="sub">Pegá el link de un episodio de NTS y creá la playlist en tu perfil.</p>
 
 <div id="authSection" class="card">
   <label>Spotify Client ID</label>
@@ -163,32 +144,12 @@ button.home {
 </div>
 
 <div id="appSection" class="card" style="display:none">
-
-  <label>Modo de conversión</label>
-  <select id="modeSelect">
-    <option value="single">Individual — un episodio por playlist</option>
-    <option value="collection">Recopilatorio — varios episodios en una playlist</option>
-  </select>
-
-  <div id="modeDescription" class="mode-note">
-    Cada episodio genera su propia playlist.
-  </div>
-
-  <label id="urlsLabel">URL del episodio de NTS</label>
-
+  <label>URL del episodio de NTS</label>
   <textarea id="ntsUrlInput"
-    placeholder="https://www.nts.live/shows/.../episodes/..."></textarea>
+    placeholder="Pegá uno o varios enlaces de NTS, uno por renglón"></textarea>
 
-  <div id="episodePreview" class="episode-preview" style="display:none"></div>
-  <div id="urlCounter" class="counter"></div>
-
-  <label>Nombre de la playlist</label>
-  <input id="playlistNameInput" type="text"
-    placeholder="Nombre de la playlist">
-
-  <button id="createBtn">Crear playlist</button>
+  <button id="createBtn">Crear Playlist</button>
   <button id="logoutBtn" class="secondary">Desconectar cuenta</button>
-
   <div id="progressStatus" class="status"></div>
 </div>
 
@@ -199,7 +160,6 @@ button.home {
     ＋ Crear otra playlist
   </button>
 
-  <div id="resultSummary"></div>
   <ul id="trackLog" class="log-list"></ul>
 </div>
 
@@ -216,7 +176,6 @@ const STORAGE_TOKEN = "nts_spotify_access_token";
 const STORAGE_EXPIRY = "nts_spotify_token_expiry";
 const STORAGE_VERIFIER = "nts_spotify_code_verifier";
 
-const MAX_EPISODES = 20;
 const $ = id => document.getElementById(id);
 
 const authSection = $("authSection");
@@ -226,17 +185,10 @@ const loginBtn = $("loginBtn");
 const logoutBtn = $("logoutBtn");
 const authStatus = $("authStatus");
 const ntsUrlInput = $("ntsUrlInput");
-const modeSelect = $("modeSelect");
-const modeDescription = $("modeDescription");
-const urlsLabel = $("urlsLabel");
-const episodePreview = $("episodePreview");
-const urlCounter = $("urlCounter");
-const playlistNameInput = $("playlistNameInput");
 const createBtn = $("createBtn");
 const progressStatus = $("progressStatus");
 const resultCard = $("resultCard");
 const resultHeader = $("resultHeader");
-const resultSummary = $("resultSummary");
 const trackLog = $("trackLog");
 const newPlaylistBtn = $("newPlaylistBtn");
 
@@ -244,7 +196,9 @@ clientIdInput.value =
   localStorage.getItem(STORAGE_CLIENT_ID) ||
   "4469e6fb2eb04777b14473afa9b577ff";
 
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
 
 function randomString(length) {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -256,6 +210,7 @@ function randomString(length) {
 async function buildPkceChallenge(verifier) {
   const data = new TextEncoder().encode(verifier);
   const digest = await crypto.subtle.digest("SHA-256", data);
+
   const binary = Array.from(new Uint8Array(digest))
     .map(b => String.fromCharCode(b)).join("");
 
@@ -290,10 +245,10 @@ loginBtn.onclick = async function() {
     return;
   }
 
-  localStorage.setItem(STORAGE_CLIENT_ID, clientId);
+  localStorage.setItem(STORAGE_CLIENT_ID,clientId);
 
   const verifier = randomString(64);
-  localStorage.setItem(STORAGE_VERIFIER, verifier);
+  localStorage.setItem(STORAGE_VERIFIER,verifier);
 
   const challenge = await buildPkceChallenge(verifier);
 
@@ -325,7 +280,7 @@ async function handleOAuthCallback() {
 
   if (!code && !error) return;
 
-  history.replaceState({}, document.title, location.pathname);
+  history.replaceState({},document.title,location.pathname);
 
   if (error) {
     authStatus.textContent = "Error de Spotify: " + error;
@@ -350,7 +305,7 @@ async function handleOAuthCallback() {
     code_verifier:verifier
   });
 
-  const res = await fetch("https://accounts.spotify.com/api/token", {
+  const res = await fetch("https://accounts.spotify.com/api/token",{
     method:"POST",
     headers:{"Content-Type":"application/x-www-form-urlencoded"},
     body:body.toString()
@@ -372,73 +327,8 @@ async function handleOAuthCallback() {
   authStatus.textContent = "";
 }
 
-/* CONTROL DE ENLACES Y NUMERACIÓN */
-
-function getEpisodeUrls() {
-  return ntsUrlInput.value
-    .split(/\r?\n/)
-    .map(x => x.trim())
-    .filter(Boolean);
-}
-
-function updateUrlPreview() {
-  const urls = getEpisodeUrls();
-  const collection = modeSelect.value === "collection";
-
-  episodePreview.style.display = collection && urls.length ? "block" : "none";
-
-  if (collection && urls.length) {
-    const ol = document.createElement("ol");
-
-    urls.forEach(url => {
-      const li = document.createElement("li");
-      li.textContent = url;
-      ol.appendChild(li);
-    });
-
-    episodePreview.replaceChildren(ol);
-  }
-
-  urlCounter.textContent = collection
-    ? urls.length + " de " + MAX_EPISODES + " episodios"
-    : (urls.length ? "1 episodio" : "");
-}
-
-function updateMode() {
-  const collection = modeSelect.value === "collection";
-
-  urlsLabel.textContent = collection
-    ? "URLs de los episodios (uno por renglón)"
-    : "URL del episodio de NTS";
-
-  modeDescription.textContent = collection
-    ? "Pegá hasta 20 enlaces. Cada renglón corresponde a un episodio."
-    : "Cada episodio genera su propia playlist.";
-
-  ntsUrlInput.placeholder = collection
-    ? "Pegá un enlace por renglón:\nhttps://www.nts.live/shows/...\nhttps://www.nts.live/shows/..."
-    : "https://www.nts.live/shows/.../episodes/...";
-
-  playlistNameInput.placeholder = collection
-    ? "Nombre del recopilatorio"
-    : "Nombre de la playlist";
-
-  updateUrlPreview();
-}
-
-modeSelect.onchange = updateMode;
-ntsUrlInput.addEventListener("input", updateUrlPreview);
-
-/* LECTURA DE NTS */
-
 function parseNtsEpisodeUrl(raw) {
-  let url;
-
-  try {
-    url = new URL(raw.trim());
-  } catch(e) {
-    throw new Error("Enlace inválido.");
-  }
+  const url = new URL(raw.trim());
 
   if (url.hostname !== "www.nts.live" &&
       url.hostname !== "nts.live") {
@@ -459,65 +349,61 @@ function parseNtsEpisodeUrl(raw) {
   };
 }
 
-/* REINTENTOS AUTOMÁTICOS PARA NTS Y SPOTIFY */
+// Reintenta solo ante errores temporales.
+// Si todo funciona normalmente, no agrega demoras.
+async function fetchWithRetry(url,options={},service="Spotify") {
+  const maxRetries = 3;
 
-function retryDelay(response, attempt) {
-  const retryAfter = response?.headers?.get("Retry-After");
-
-  if (retryAfter) {
-    const seconds = Number(retryAfter);
-    if (Number.isFinite(seconds) && seconds > 0) {
-      return Math.min(seconds * 1000, 60000);
-    }
-
-    const date = Date.parse(retryAfter);
-    if (!Number.isNaN(date)) {
-      return Math.min(Math.max(date - Date.now(), 1000), 60000);
-    }
-  }
-
-  return Math.min(1500 * Math.pow(2, attempt), 20000) +
-    Math.floor(Math.random() * 500);
-}
-
-async function fetchWithRetry(url, options = {}, maxRetries = 4) {
-  let lastError;
-
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    let response;
+  for (let attempt=0; attempt<=maxRetries; attempt++) {
+    let res;
 
     try {
-      response = await fetch(url, options);
+      res = await fetch(url,options);
     } catch(err) {
-      lastError = err;
+      if (attempt === maxRetries) throw err;
 
-      if (attempt === maxRetries) break;
-
-      await sleep(Math.min(1500 * Math.pow(2, attempt), 15000));
+      const wait = 1000 * Math.pow(2,attempt);
+      progressStatus.textContent =
+        service + ": problema de conexión. Reintentando...";
+      await sleep(wait);
       continue;
     }
 
-    if (response.ok) return response;
-
-    if (response.status === 429 || response.status >= 500) {
-      lastError = new Error("HTTP " + response.status);
-
-      if (attempt === maxRetries) break;
-
-      await sleep(retryDelay(response, attempt));
-      continue;
+    if (res.status !== 429 && res.status < 500) {
+      return res;
     }
 
-    throw new Error("HTTP " + response.status);
+    if (attempt === maxRetries) {
+      const error = new Error(
+        service + " sigue limitando las consultas. HTTP " + res.status
+      );
+      error.status = res.status;
+      throw error;
+    }
+
+    const retryAfter = res.headers.get("Retry-After");
+    let waitTime;
+
+    if (retryAfter && !isNaN(Number(retryAfter))) {
+      waitTime = Number(retryAfter) * 1000;
+    } else if (retryAfter) {
+      const dateWait = Date.parse(retryAfter) - Date.now();
+      waitTime = dateWait > 0 ? dateWait : 1500 * Math.pow(2,attempt);
+    } else {
+      waitTime = 1500 * Math.pow(2,attempt);
+    }
+
+    progressStatus.textContent =
+      service + " está limitando las consultas. Reintentando en " +
+      Math.ceil(waitTime/1000) + " segundos...";
+
+    await sleep(waitTime);
   }
 
-  throw new Error(
-    "No se pudo completar la consulta después de varios intentos. " +
-    (lastError?.message || "")
-  );
+  throw new Error("No se pudo completar la consulta.");
 }
 
-async function fetchNtsTracklist(show, episode) {
+async function fetchNtsTracklist(show,episode) {
   const apiUrl =
     "https://www.nts.live/api/v2/shows/" +
     encodeURIComponent(show) +
@@ -525,23 +411,22 @@ async function fetchNtsTracklist(show, episode) {
     encodeURIComponent(episode) +
     "/tracklist";
 
-  const res = await fetchWithRetry(apiUrl, {}, 4);
+  const res = await fetchWithRetry(apiUrl,{},"NTS");
+
+  if (!res.ok) {
+    throw new Error("Error leyendo NTS: HTTP " + res.status);
+  }
+
   const data = await res.json();
 
   const items = Array.isArray(data.results) ? data.results :
-    Array.isArray(data.tracks) ? data.tracks :
-    Array.isArray(data.tracklist) ? data.tracklist : [];
+    Array.isArray(data.tracks) ? data.tracks : [];
 
   const tracks = [];
 
   for (const item of items) {
-    const title = String(
-      item.title || item.trackTitle || item.track_name || ""
-    ).trim();
-
-    const artist = String(
-      item.artist || item.artistName || item.artist_name || ""
-    ).trim();
+    const title = (item.title || item.trackTitle || "").trim();
+    const artist = (item.artist || item.artistName || "").trim();
 
     if (title || artist) {
       tracks.push({
@@ -558,39 +443,42 @@ async function fetchNtsTracklist(show, episode) {
   return tracks;
 }
 
-/* SPOTIFY */
-
-async function spotifyFetch(token, url, options = {}) {
-  const requestOptions = {
+async function spotifyFetch(token,url,options={}) {
+  const res = await fetchWithRetry(url,{
     method:options.method || "GET",
     headers:{
       Authorization:"Bearer " + token,
       "Content-Type":"application/json"
-    }
-  };
+    },
+    body:options.body
+  },"Spotify");
 
-  if (options.body !== undefined) {
-    requestOptions.body = options.body;
-  }
-
-  const res = await fetchWithRetry(url, requestOptions, 4);
   const text = await res.text();
-
   let data = {};
+
   try {
     data = text ? JSON.parse(text) : {};
   } catch(e) {}
 
+  if (!res.ok) {
+    const error = new Error(
+      data?.error?.message ||
+      data?.error_description ||
+      "Error de Spotify HTTP " + res.status
+    );
+    error.status = res.status;
+    throw error;
+  }
+
   return data;
 }
 
-async function searchTrack(token, artist, title) {
-  const cleanTitle = title.replace(/\[.*?\]/g,"").trim() || title;
+async function searchTrack(token,artist,title) {
+  const cleanTitle = title.replace(/\(.*?\)/g,"").trim() || title;
 
   const queries = [
     "track:" + cleanTitle + " artist:" + artist,
-    artist + " " + cleanTitle,
-    artist + " " + title
+    artist + " " + cleanTitle
   ];
 
   for (const query of queries) {
@@ -605,14 +493,12 @@ async function searchTrack(token, artist, title) {
     const item = data?.tracks?.items?.[0];
 
     if (item?.uri) return item.uri;
-
-    await sleep(350);
   }
 
   return null;
 }
 
-async function createPlaylist(token, name) {
+async function createPlaylist(token,name,description) {
   const data = await spotifyFetch(
     token,
     "https://api.spotify.com/v1/me/playlists",
@@ -620,7 +506,7 @@ async function createPlaylist(token, name) {
       method:"POST",
       body:JSON.stringify({
         name,
-        description:"",
+        description,
         public:false
       })
     }
@@ -637,12 +523,12 @@ async function createPlaylist(token, name) {
   };
 }
 
-async function addTracks(token, playlistId, uris) {
-  for (let i = 0; i < uris.length; i += 100) {
+async function addTracks(token,playlistId,uris) {
+  for (let i=0; i<uris.length; i+=100) {
     await spotifyFetch(
       token,
       "https://api.spotify.com/v1/playlists/" +
-        encodeURIComponent(playlistId) + "/tracks",
+      encodeURIComponent(playlistId) + "/tracks",
       {
         method:"POST",
         body:JSON.stringify({
@@ -650,28 +536,24 @@ async function addTracks(token, playlistId, uris) {
         })
       }
     );
-
-    await sleep(500);
   }
 }
 
-/* PROCESAMIENTO */
-
-function addLog(text, className) {
+function addLog(text,className) {
   const li = document.createElement("li");
-  li.className = className || "";
+  li.className = className;
   li.textContent = text;
   trackLog.appendChild(li);
 }
 
-function suggestName(episodes) {
-  const shows = [...new Set(episodes.map(e => e.showAlias))];
-
-  if (shows.length === 1) {
-    return "NTS - " + shows[0];
-  }
-
-  return "NTS - Recopilatorio (" + episodes.length + " episodios)";
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g,char => ({
+    "&":"&amp;",
+    "<":"&lt;",
+    ">":"&gt;",
+    '"':"&quot;",
+    "'":"&#39;"
+  })[char]);
 }
 
 createBtn.onclick = async function() {
@@ -683,23 +565,13 @@ createBtn.onclick = async function() {
     return;
   }
 
-  const urls = getEpisodeUrls();
-  const collection = modeSelect.value === "collection";
+  const urls = ntsUrlInput.value
+    .split(/\r?\n/)
+    .map(url => url.trim())
+    .filter(Boolean);
 
   if (!urls.length) {
     progressStatus.textContent = "Pegá primero un enlace de NTS.";
-    return;
-  }
-
-  if (!collection && urls.length !== 1) {
-    progressStatus.textContent =
-      "En modo individual ingresá solamente un episodio.";
-    return;
-  }
-
-  if (collection && urls.length > MAX_EPISODES) {
-    progressStatus.textContent =
-      "El máximo permitido es " + MAX_EPISODES + " episodios.";
     return;
   }
 
@@ -707,30 +579,27 @@ createBtn.onclick = async function() {
   newPlaylistBtn.style.display = "none";
   resultCard.style.display = "block";
   resultHeader.innerHTML = "";
-  resultSummary.innerHTML = "";
   trackLog.innerHTML = "";
 
-  let allTracks = [];
-  let episodeErrors = [];
-  let foundUris = [];
-  let missingCount = 0;
-  let errorCount = 0;
+  const foundUris = [];
+  const foundSet = new Set();
+  let totalTracks = 0;
+  let processedEpisodes = 0;
+  let failedEpisodes = 0;
+  let spotifyLimited = false;
 
   try {
     const episodes = [];
 
-    for (let i = 0; i < urls.length; i++) {
+    for (const url of urls) {
       try {
         episodes.push({
-          ...parseNtsEpisodeUrl(urls[i]),
-          url:urls[i],
-          number:i+1
+          url,
+          parsed:parseNtsEpisodeUrl(url)
         });
       } catch(err) {
-        episodeErrors.push({
-          number:i+1,
-          error:err.message
-        });
+        failedEpisodes++;
+        addLog("Enlace inválido: " + url,"missing");
       }
     }
 
@@ -738,195 +607,149 @@ createBtn.onclick = async function() {
       throw new Error("No hay enlaces válidos para procesar.");
     }
 
-    let playlistName = playlistNameInput.value.trim();
-
-    if (!playlistName) {
-      playlistName = suggestName(episodes);
-      playlistNameInput.value = playlistName;
-    }
-
-    /* LEER TODOS LOS EPISODIOS */
-
-    for (let i = 0; i < episodes.length; i++) {
-      const ep = episodes[i];
+    for (let e=0; e<episodes.length; e++) {
+      const episode = episodes[e];
 
       progressStatus.textContent =
-        "Leyendo episodio " + (i+1) + " de " + episodes.length + "...";
+        "Leyendo episodio " + (e+1) + " de " + episodes.length + "...";
+
+      let tracks;
 
       try {
-        const tracks = await fetchNtsTracklist(
-          ep.showAlias,
-          ep.episodeAlias
+        tracks = await fetchNtsTracklist(
+          episode.parsed.showAlias,
+          episode.parsed.episodeAlias
         );
-
-        tracks.forEach(track => {
-          allTracks.push({
-            ...track,
-            episode:ep.number,
-            episodeName:ep.showAlias
-          });
-        });
-
-        addLog(
-          "Episodio " + ep.number + ": " + tracks.length +
-          " canciones leídas (" + ep.showAlias + ")",
-          "found"
-        );
-
       } catch(err) {
-        episodeErrors.push({
-          number:ep.number,
-          error:err.message
-        });
-
+        failedEpisodes++;
         addLog(
-          "Episodio " + ep.number + ": " + err.message,
-          "failed"
+          "No se pudo leer " + episode.parsed.episodeAlias +
+          ": " + err.message,
+          "missing"
         );
+        continue;
       }
 
-      /* Pausa entre episodios para cuidar la API de NTS */
-      if (i < episodes.length - 1) {
-        await sleep(1200);
+      totalTracks += tracks.length;
+
+      if (spotifyLimited) {
+        addLog(
+          "Episodio " + episode.parsed.episodeAlias +
+          ": no procesado porque Spotify sigue limitando las consultas.",
+          "missing"
+        );
+        continue;
       }
-    }
 
-    if (!allTracks.length) {
-      throw new Error("No se pudo obtener ninguna canción de los episodios.");
-    }
+      for (let i=0; i<tracks.length; i++) {
+        const t = tracks[i];
 
-    /* BUSCAR CANCIONES EN SPOTIFY */
+        progressStatus.textContent =
+          "Episodio " + (e+1) + "/" + episodes.length +
+          " — Buscando canción " + (i+1) + "/" + tracks.length +
+          ": " + t.artist + " — " + t.title;
 
-    const uniqueUris = new Set();
-    const total = allTracks.length;
+        try {
+          const uri = await searchTrack(token,t.artist,t.title);
 
-    for (let i = 0; i < allTracks.length; i++) {
-      const t = allTracks[i];
-
-      progressStatus.textContent =
-        "Buscando en Spotify (" + (i+1) + "/" + total + "): " +
-        t.artist + " — " + t.title;
-
-      try {
-        const uri = await searchTrack(token,t.artist,t.title);
-
-        if (uri) {
-          if (!uniqueUris.has(uri)) {
-            uniqueUris.add(uri);
-            foundUris.push(uri);
-            addLog("✓ " + t.artist + " — " + t.title, "found");
+          if (uri) {
+            if (!foundSet.has(uri)) {
+              foundSet.add(uri);
+              foundUris.push(uri);
+              addLog("✓ " + t.artist + " — " + t.title,"found");
+            } else {
+              addLog("✓ " + t.artist + " — " + t.title +
+                " (duplicado, omitido)","missing");
+            }
           } else {
-            addLog("↻ " + t.artist + " — " + t.title +
-              " (duplicado omitido)", "missing");
+            addLog("✕ " + t.artist + " — " + t.title +
+              " (no encontrado)","missing");
           }
-        } else {
-          missingCount++;
-          addLog("✕ " + t.artist + " — " + t.title +
-            " (no encontrado)", "missing");
-        }
 
-      } catch(err) {
-        errorCount++;
-        addLog("⚠ " + t.artist + " — " + t.title +
-          " (error: " + err.message + ")", "failed");
+        } catch(err) {
+          addLog("✕ " + t.artist + " — " + t.title +
+            " (error: " + err.message + ")","missing");
+
+          if (err.status === 429) {
+            spotifyLimited = true;
+            addLog(
+              "Se detuvieron las búsquedas restantes para evitar más consultas mientras Spotify limita el acceso.",
+              "missing"
+            );
+            break;
+          }
+        }
       }
 
-      /* Pausa entre canciones */
-      await sleep(350);
+      processedEpisodes++;
     }
 
     if (!foundUris.length) {
-      throw new Error("No se encontraron canciones para crear la playlist.");
+      throw new Error(
+        "No se encontraron canciones. Revisá los enlaces o intentá nuevamente más tarde."
+      );
     }
 
-    /* CREAR PLAYLIST Y AGREGAR TEMAS */
+    const isCompilation = episodes.length > 1;
 
-    progressStatus.textContent = "Creando playlist en Spotify...";
+    const playlistName = isCompilation
+      ? "NTS: Recopilatorio (" + episodes.length + " episodios)"
+      : "NTS: " + episodes[0].parsed.showAlias +
+        " (" + episodes[0].parsed.episodeAlias + ")";
 
-    const playlist = await createPlaylist(token,playlistName);
+    progressStatus.textContent = "Creando playlist...";
+
+    const playlist = await createPlaylist(
+      token,
+      playlistName,
+      isCompilation
+        ? "Recopilatorio generado desde " + episodes.length + " episodios de NTS."
+        : "Generada desde NTS: " + episodes[0].url
+    );
 
     progressStatus.textContent =
       "Agregando " + foundUris.length + " canciones a Spotify...";
 
     await addTracks(token,playlist.id,foundUris);
 
-    const totalErrors = episodeErrors.length;
-
-    resultHeader.innerHTML = "";
-
-    const box = document.createElement("div");
-    box.className = "success-box";
-
-    const heading = document.createElement("strong");
-    heading.textContent = "¡Playlist creada correctamente!";
-    box.appendChild(heading);
-
-    const details = document.createElement("p");
-    details.textContent =
-      playlistName + " · " +
-      foundUris.length + " canciones agregadas de " +
-      allTracks.length + " leídas.";
-    box.appendChild(details);
-
-    const link = document.createElement("a");
-    link.href = playlist.url;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = "Abrir playlist en Spotify →";
-    box.appendChild(link);
-
-    resultHeader.appendChild(box);
-
-    resultSummary.textContent =
-      "Resumen: " + allTracks.length + " canciones leídas · " +
-      foundUris.length + " agregadas · " +
-      missingCount + " no encontradas · " +
-      errorCount + " errores de búsqueda · " +
-      totalErrors + " episodios con errores.";
+    resultHeader.innerHTML =
+      '<div class="success-box">' +
+      'Playlist creada: <strong>' + escapeHtml(playlistName) + '</strong><br>' +
+      'Encontrados: <strong>' + foundUris.length + '</strong> canciones.<br>' +
+      'Episodios procesados: <strong>' + processedEpisodes +
+      '</strong> de <strong>' + episodes.length + '</strong>.<br>' +
+      (failedEpisodes
+        ? 'Episodios con problemas: <strong>' + failedEpisodes + '</strong>.<br>'
+        : '') +
+      '<a href="' + escapeHtml(playlist.url) +
+      '" target="_blank" rel="noopener noreferrer">' +
+      'Abrir playlist en Spotify →</a>' +
+      '</div>';
 
     newPlaylistBtn.style.display = "block";
-    progressStatus.textContent = "¡Proceso terminado!";
+
+    progressStatus.textContent = spotifyLimited
+      ? "Playlist creada con las canciones encontradas. Spotify limitó algunas búsquedas."
+      : "¡Listo!";
 
   } catch(err) {
-    const box = document.createElement("div");
-    box.className = "error-box";
-    box.textContent = "Error: " + String(err.message || err);
-    resultHeader.appendChild(box);
-
-    resultSummary.textContent =
-      "Canciones leídas: " + allTracks.length +
-      " · Encontradas: " + foundUris.length +
-      " · No encontradas: " + missingCount +
-      " · Errores: " + errorCount;
-
-    if (foundUris.length) {
-      resultSummary.textContent +=
-        " · La playlist no llegó a completarse.";
-    }
-
-    newPlaylistBtn.style.display = "block";
-    progressStatus.textContent = "El proceso terminó con errores.";
+    resultHeader.innerHTML =
+      '<div class="error-box">Error: ' +
+      escapeHtml(err.message || err) +
+      '</div>';
   } finally {
     createBtn.disabled = false;
   }
 };
 
-/* BOTÓN CREAR OTRA PLAYLIST */
-
 newPlaylistBtn.onclick = function() {
   ntsUrlInput.value = "";
-  playlistNameInput.value = "";
   resultHeader.innerHTML = "";
-  resultSummary.innerHTML = "";
   trackLog.innerHTML = "";
-
   resultCard.style.display = "none";
   newPlaylistBtn.style.display = "none";
-
   progressStatus.textContent = "";
   createBtn.disabled = false;
-
-  updateUrlPreview();
 
   window.scrollTo({
     top:0,
@@ -941,8 +764,6 @@ handleOAuthCallback()
     authStatus.textContent = "Error de autenticación: " + err.message;
   })
   .finally(updateUiState);
-
-updateMode();
 
 })();
 </script>
