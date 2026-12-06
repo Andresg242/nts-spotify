@@ -31,9 +31,7 @@ body {
 }
 
 .wrap { max-width:680px; margin:auto; }
-
 h1 { margin:0 0 6px; font-size:1.5rem; }
-
 .sub { color:var(--muted); margin:0 0 20px; }
 
 .card {
@@ -358,6 +356,92 @@ function parseNtsEpisodeUrl(raw) {
   };
 }
 
+/* BUSCAR METADATOS DEL EPISODIO EN NTS */
+
+async function fetchNtsEpisodeMetadata(show,episode) {
+  const apiUrl =
+    "https://www.nts.live/api/v2/shows/" +
+    encodeURIComponent(show) +
+    "/episodes/" +
+    encodeURIComponent(episode);
+
+  try {
+    const res = await fetch(apiUrl);
+
+    if (!res.ok) return null;
+
+    const data = await res.json();
+
+    function findEpisodeNode(obj,depth=0) {
+      if (!obj || typeof obj !== "object" || depth > 8) {
+        return null;
+      }
+
+      if (!Array.isArray(obj) &&
+          (obj.broadcast || obj.embeds?.details?.broadcast)) {
+        return obj;
+      }
+
+      const values = Array.isArray(obj) ? obj : Object.values(obj);
+
+      for (const value of values) {
+        const found = findEpisodeNode(value,depth+1);
+        if (found) return found;
+      }
+
+      return null;
+    }
+
+    const episodeData = findEpisodeNode(data);
+
+    if (!episodeData) return null;
+
+    const details = episodeData.embeds?.details || {};
+
+    const broadcast =
+      details.broadcast ||
+      episodeData.broadcast ||
+      episodeData.start_timestamp ||
+      "";
+
+    const showName =
+      details.name ||
+      episodeData.name ||
+      episodeData.title ||
+      "";
+
+    return {
+      name:showName.trim(),
+      broadcast:broadcast
+    };
+
+  } catch(err) {
+    return null;
+  }
+}
+
+/* FORMATEAR FECHA DE EMISIÓN */
+
+function formatBroadcastDate(dateValue) {
+  if (!dateValue) return "";
+
+  const match = String(dateValue).match(/^(\d{4})-(\d{2})-(\d{2})/);
+
+  if (match) {
+    return match[3] + "-" + match[2] + "-" + match[1];
+  }
+
+  const date = new Date(dateValue);
+
+  if (isNaN(date.getTime())) return "";
+
+  return String(date.getUTCDate()).padStart(2,"0") + "-" +
+    String(date.getUTCMonth()+1).padStart(2,"0") + "-" +
+    date.getUTCFullYear();
+}
+
+/* OBTENER TRACKLIST DE NTS */
+
 async function fetchNtsTracklist(show,episode) {
   const apiUrl =
     "https://www.nts.live/api/v2/shows/" +
@@ -398,7 +482,8 @@ async function fetchNtsTracklist(show,episode) {
   return tracks;
 }
 
-/* DIAGNÓSTICO DETALLADO DE RESPUESTAS DE SPOTIFY */
+/* DIAGNÓSTICO DE RESPUESTAS DE SPOTIFY */
+
 async function spotifyFetch(token,url,options={}) {
   const res = await fetch(url,{
     method:options.method || "GET",
@@ -415,27 +500,24 @@ async function spotifyFetch(token,url,options={}) {
   try {
     data = responseText ? JSON.parse(responseText) : {};
   } catch(e) {
-    data = { respuesta: responseText };
+    data = { respuesta:responseText };
   }
 
   if (!res.ok) {
     const diagnostic = {
-      endpoint: new URL(url).pathname,
-      metodo: options.method || "GET",
-      http: res.status,
-      mensaje: data?.error?.message ||
+      endpoint:new URL(url).pathname,
+      metodo:options.method || "GET",
+      http:res.status,
+      mensaje:data?.error?.message ||
         data?.error_description ||
         "Error de Spotify",
-      motivo: data?.error?.reason || data?.reason || "No informado",
-      retry_after: res.headers.get("Retry-After") || "No informado",
-      rate_limit_limit: res.headers.get("RateLimit-Limit") || "No informado",
-      rate_limit_remaining: res.headers.get("RateLimit-Remaining") || "No informado",
-      rate_limit_reset: res.headers.get("RateLimit-Reset") || "No informado",
-      respuesta_completa: data
+      motivo:data?.error?.reason || data?.reason || "No informado",
+      retry_after:res.headers.get("Retry-After") || "No informado",
+      respuesta_completa:data
     };
 
     throw new Error(
-      "DIAGNÓSTICO SPOTIFY:\n" +
+      "DIAGNÓSTICO SPOTIFY: " +
       JSON.stringify(diagnostic, null, 2)
     );
   }
@@ -443,8 +525,10 @@ async function spotifyFetch(token,url,options={}) {
   return data;
 }
 
+/* BUSCAR CANCIONES */
+
 async function searchTrack(token,artist,title) {
-  const cleanTitle = title.replace(/.*?/g,"").trim() || title;
+  const cleanTitle = title.trim();
 
   const queries = [
     "track:" + cleanTitle + " artist:" + artist,
@@ -468,6 +552,8 @@ async function searchTrack(token,artist,title) {
 
   return null;
 }
+
+/* CREAR PLAYLIST PRIVADA */
 
 async function createPlaylist(token,name,description) {
   const data = await spotifyFetch(
@@ -494,12 +580,14 @@ async function createPlaylist(token,name,description) {
   };
 }
 
+/* AGREGAR CANCIONES: ENDPOINT ACTUALIZADO */
+
 async function addTracks(token,playlistId,uris) {
   for (let i=0; i<uris.length; i+=100) {
     await spotifyFetch(
       token,
       "https://api.spotify.com/v1/playlists/" +
-        encodeURIComponent(playlistId) + "/tracks",
+        encodeURIComponent(playlistId) + "/items",
       {
         method:"POST",
         body:JSON.stringify({
@@ -509,6 +597,8 @@ async function addTracks(token,playlistId,uris) {
     );
   }
 }
+
+/* PROCESO PRINCIPAL */
 
 createBtn.onclick = async function() {
   const token = getValidToken();
@@ -534,6 +624,22 @@ createBtn.onclick = async function() {
     progressStatus.textContent = "Leyendo episodio...";
 
     const parsed = parseNtsEpisodeUrl(ntsUrlInput.value);
+
+    progressStatus.textContent = "Obteniendo nombre y fecha de emisión...";
+
+    const metadata = await fetchNtsEpisodeMetadata(
+      parsed.showAlias,
+      parsed.episodeAlias
+    );
+
+    const showName =
+      metadata?.name || parsed.showAlias;
+
+    const broadcastDate =
+      formatBroadcastDate(metadata?.broadcast);
+
+    const playlistName =
+      showName + " / " + (broadcastDate || "fecha no disponible");
 
     progressStatus.textContent = "Obteniendo tracklist de NTS...";
 
@@ -574,9 +680,6 @@ createBtn.onclick = async function() {
 
     progressStatus.textContent = "Creando playlist...";
 
-    const playlistName =
-      "NTS: " + parsed.showAlias + " (" + parsed.episodeAlias + ")";
-
     const playlist = await createPlaylist(
       token,
       playlistName,
@@ -611,8 +714,9 @@ createBtn.onclick = async function() {
   }
 };
 
-newPlaylistBtn.onclick = function() {
+/* BOTÓN CREAR OTRA PLAYLIST */
 
+newPlaylistBtn.onclick = function() {
   ntsUrlInput.value = "";
 
   resultHeader.innerHTML = "";
