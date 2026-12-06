@@ -236,22 +236,16 @@ async function searchTrack(token,artist,title){
  return null;
 }
 async function createPlaylist(token,name,description){
- // Spotify puede rechazar nombres/descripciones demasiado largos.
+ // Prueba aislada: enviar únicamente los campos esenciales que Spotify exige/acepta.
+ // La descripción se omite para descartar que su contenido provoque el HTTP 400.
  const safeName=String(name||"NTS Playlist").trim().slice(0,100);
- const safeDescription=String(description||"").slice(0,300);
- const payload={name:safeName,description:safeDescription,public:false};
- try{
-  const data=await spotifyFetch(token,"https://api.spotify.com/v1/me/playlists",{
-   method:"POST",body:JSON.stringify(payload)
-  });
-  if(!data.id)throw new Error("Spotify no devolvió el ID de la playlist.");
-  return {id:data.id,url:data.external_urls?.spotify||"https://open.spotify.com/playlist/"+data.id};
- }catch(err){
-  if(err.status===400){
-   throw new Error("Spotify rechazó los datos al crear la playlist (HTTP 400). Nombre: "+safeName.length+" caracteres; descripción: "+safeDescription.length+" caracteres. Nombre enviado: «"+safeName+"». Probá nuevamente; si persiste, necesitamos el detalle del rechazo de Spotify.");
-  }
-  throw err;
- }
+ if(!safeName)throw new Error("El nombre de la playlist está vacío.");
+ const payload={name:safeName,public:false};
+ const data=await spotifyFetch(token,"https://api.spotify.com/v1/me/playlists",{
+  method:"POST",body:JSON.stringify(payload)
+ });
+ if(!data.id)throw new Error("Spotify no devolvió el ID de la playlist.");
+ return {id:data.id,url:data.external_urls?.spotify||"https://open.spotify.com/playlist/"+data.id};
 }
 async function addTracks(token,playlistId,uris){
  for(let i=0;i<uris.length;i+=100){
@@ -281,9 +275,18 @@ createBtn.addEventListener("click",async()=>{
    const date=await fetchNtsEpisodeDate(ep.showAlias,ep.episodeAlias);
    const tracks=await fetchNtsTracklist(ep.showAlias,ep.episodeAlias);
    episodeDetails.push({show:ep.showAlias,date,url:ep.originalUrl});
-   for(const t of tracks)allTracks.push({artist:t.artist,title:t.title});
+   // Guardamos cada tema asociado a su episodio: los repetidos se filtran
+   // dentro del mismo episodio, pero se conservan entre episodios distintos.
+   const seenInThisEpisode=new Set();
+   for(const t of tracks){
+    const trackKey=normalizeTrackKey(t.artist,t.title);
+    if(seenInThisEpisode.has(trackKey))continue;
+    seenInThisEpisode.add(trackKey);
+    allTracks.push({artist:t.artist,title:t.title,episodeIndex:i});
+   }
   }
-  const cache=new Map(),foundUris=[],addedUris=new Set();
+  const cache=new Map(),foundUris=[];
+  const addedUrisByEpisode=new Map();
   let quotaStopped=false,pendingCount=0,missingCount=0,processedCount=0;
   for(let i=0;i<allTracks.length;i++){
    const t=allTracks[i],key=normalizeTrackKey(t.artist,t.title);
@@ -300,8 +303,17 @@ createBtn.addEventListener("click",async()=>{
    processedCount++;
    const li=document.createElement("li");
    if(uri){
-    if(!addedUris.has(uri)){addedUris.add(uri);foundUris.push(uri);}
-    li.className="found";li.textContent="✓ "+t.artist+" — "+t.title+(addedUris.has(uri)&&foundUris.length<processedCount?" (repetido, ya incluido)":"");
+    if(!addedUrisByEpisode.has(t.episodeIndex))addedUrisByEpisode.set(t.episodeIndex,new Set());
+    const episodeUris=addedUrisByEpisode.get(t.episodeIndex);
+    if(!episodeUris.has(uri)){
+     episodeUris.add(uri);
+     foundUris.push(uri);
+     li.className="found";
+     li.textContent="✓ "+t.artist+" — "+t.title;
+    }else{
+     li.className="missing";
+     li.textContent="↳ "+t.artist+" — "+t.title+" (repetido dentro del episodio; se omitió)";
+    }
    }else{
     missingCount++;li.className="missing";li.textContent="✕ "+t.artist+" — "+t.title+" (no encontrado)";
    }
