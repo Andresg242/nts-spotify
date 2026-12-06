@@ -236,11 +236,22 @@ async function searchTrack(token,artist,title){
  return null;
 }
 async function createPlaylist(token,name,description){
- const data=await spotifyFetch(token,"https://api.spotify.com/v1/me/playlists",{
-  method:"POST",body:JSON.stringify({name,description,public:false})
- });
- if(!data.id)throw new Error("Spotify no devolvió el ID de la playlist.");
- return {id:data.id,url:data.external_urls?.spotify||"https://open.spotify.com/playlist/"+data.id};
+ // Spotify puede rechazar nombres/descripciones demasiado largos.
+ const safeName=String(name||"NTS Playlist").trim().slice(0,100);
+ const safeDescription=String(description||"").slice(0,300);
+ const payload={name:safeName,description:safeDescription,public:false};
+ try{
+  const data=await spotifyFetch(token,"https://api.spotify.com/v1/me/playlists",{
+   method:"POST",body:JSON.stringify(payload)
+  });
+  if(!data.id)throw new Error("Spotify no devolvió el ID de la playlist.");
+  return {id:data.id,url:data.external_urls?.spotify||"https://open.spotify.com/playlist/"+data.id};
+ }catch(err){
+  if(err.status===400){
+   throw new Error("Spotify rechazó los datos al crear la playlist (HTTP 400). Nombre: "+safeName.length+" caracteres; descripción: "+safeDescription.length+" caracteres. Nombre enviado: «"+safeName+"». Probá nuevamente; si persiste, necesitamos el detalle del rechazo de Spotify.");
+  }
+  throw err;
+ }
 }
 async function addTracks(token,playlistId,uris){
  for(let i=0;i<uris.length;i+=100){
