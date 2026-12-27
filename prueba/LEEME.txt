@@ -1,0 +1,1 @@
+Carpeta de pruebas de NTS Spotify. No modificar la versión original.
