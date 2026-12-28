@@ -25,6 +25,17 @@ button.home{background:#263b32;color:#38d977;border:1px solid #247a49;margin:15p
 .log-list{margin:0;padding-left:22px;font-size:.95rem;overflow-wrap:anywhere}
 .found{color:var(--ok)}.missing{color:var(--muted)}.note{font-size:.9rem;color:var(--muted)}
 .small-button{font-size:14px;padding:10px}
+.result-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.result-stat{background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:10px;text-align:center}
+.result-stat strong{display:block;font-size:1.35rem}.result-stat span{display:block;color:var(--muted);font-size:.78rem}
+.track-section{margin-top:16px}.track-section h3{font-size:1rem;margin:0 0 8px}
+.track-item{padding:10px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.track-item:last-child{border-bottom:0}.track-item small{display:block;color:var(--muted);margin-top:4px}
+.track-item details,.diagnostic details{margin-top:7px;background:var(--card2);border-radius:8px;padding:9px;font-size:.86rem}
+.track-item summary,.diagnostic summary{cursor:pointer;color:#cbd2df;font-weight:bold}
+.diagnostic{margin-top:18px;border-top:1px solid var(--border);padding-top:12px}
+.diagnostic pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto;font-size:12px;color:#cbd2df}
+@media(max-width:420px){.result-stats{gap:5px}.result-stat{padding:8px 4px}.result-stat strong{font-size:1.15rem}.result-stat span{font-size:.7rem}}
 </style>
 </head>
 <body>
@@ -50,6 +61,14 @@ button.home{background:#263b32;color:#38d977;border:1px solid #247a49;margin:15p
 
 <div id="resultCard" class="card" style="display:none">
   <div id="resultHeader"></div>
+  <div id="resultStats" class="result-stats" style="display:none"></div>
+  <div id="resultLists"></div>
+  <section id="diagnosticSection" class="diagnostic" style="display:none">
+    <h3>Diagnóstico técnico</h3>
+    <p class="note">Información de esta conversión, mantenida solo en esta página. No se guardan respuestas de Spotify en el almacenamiento del navegador.</p>
+    <button id="copyDiagnosticsBtn" class="secondary small-button" type="button">Copiar diagnóstico completo</button>
+    <div id="diagnosticContent"></div>
+  </section>
   <button id="newPlaylistBtn" class="home" type="button" style="display:none">＋ Crear otra playlist</button>
   <ul id="trackLog" class="log-list"></ul>
 </div>
@@ -80,6 +99,10 @@ const ntsUrlInput=$("ntsUrlInput"),createBtn=$("createBtn");
 const progressStatus=$("progressStatus"),resultCard=$("resultCard");
 const resultHeader=$("resultHeader"),trackLog=$("trackLog");
 const newPlaylistBtn=$("newPlaylistBtn");
+const resultStats=$("resultStats"),resultLists=$("resultLists");
+const diagnosticSection=$("diagnosticSection"),diagnosticContent=$("diagnosticContent");
+const copyDiagnosticsBtn=$("copyDiagnosticsBtn");
+let diagnosticRecords=[];
 
 clientIdInput.value=localStorage.getItem(STORAGE_CLIENT_ID)||DEFAULT_CLIENT_ID;
 
@@ -224,7 +247,7 @@ async function fetchNtsTracklist(show,episode){
  for(const item of items){
   const title=String(item.title||item.trackTitle||"").trim();
   const artist=String(item.artist||item.artistName||"").trim();
-  if(title||artist)tracks.push({artist:artist||"Artista desconocido",title:title||"Tema sin título"});
+  if(title||artist)tracks.push({artist:artist||"Artista desconocido",title:title||"Tema sin título",raw:item});
  }
  if(!tracks.length)throw new Error("Este episodio no tiene tracklist disponible: "+episode);
  return tracks;
@@ -298,12 +321,29 @@ async function spotifyFetch(token,url,options={}){
  }
  return data;
 }
-async function searchTrack(token,artist,title){
+function candidatesUrl(items,uri){const item=(items||[]).find(x=>x.uri===uri);return item?.external_urls?.spotify||null;}
+async function searchTrack(token,artist,title,rawNts){
  const query='track:"'+title.replace(/"/g," ")+'" artist:"'+artist.replace(/"/g," ")+'"';
- const url="https://api.spotify.com/v1/search?"+new URLSearchParams({q:query,type:"track",limit:"10"});
+ const params=new URLSearchParams({q:query,type:"track",limit:"10"});
+ const url="https://api.spotify.com/v1/search?"+params;
  const data=await spotifyFetch(token,url);
- const result=chooseExactSpotifyMatch(artist,title,data?.tracks?.items||[]);
- return result;
+ const items=data?.tracks?.items||[];
+ const result=chooseExactSpotifyMatch(artist,title,items);
+ const candidates=items.map(item=>({
+  id:item.id||null,name:item.name||"",artists:(item.artists||[]).map(a=>a.name),
+  album:item.album?.name||"",release_date:item.album?.release_date||"",
+  duration_ms:item.duration_ms??null,uri:item.uri||null,
+  spotify_url:item.external_urls?.spotify||null,
+  exact_title:normalizeText(item.name)===normalizeText(title),
+  exact_artist:artistMatch(artist,item.artists||[])
+ }));
+ return {
+  ...result,query,endpoint:"/v1/search",http:200,market:"No enviado",
+  spotifyUrl:candidatesUrl(items,result.uri),
+  total:Number(data?.tracks?.total??items.length),returned:items.length,candidates,
+  rawNts:rawNts??null,
+  classification:result.uri?"coincidencia exacta aceptada":result.ambiguous?"varias coincidencias exactas; requiere revisión":(Number(data?.tracks?.total??items.length)===0?"Spotify devolvió cero resultados":"Spotify devolvió candidatos, pero ninguno superó el filtro exacto")
+ };
 }
 async function createPlaylist(token,name){
  const safeName=String(name||"NTS Playlist").trim().slice(0,100);
@@ -339,142 +379,4 @@ function makeSuggestedPlaylistName(episodeDetails){
   return ep.show+(ep.date?" / "+ep.date:"");
  }
  const names=[...new Set(episodeDetails.map(ep=>ep.show))];
- return "NTS Recopilatorio / "+names.join(" + ");
-}
-function appendLog(text,className){
- const li=document.createElement("li");li.className=className||"";li.textContent=text;trackLog.appendChild(li);
-}
-
-createBtn.addEventListener("click",async()=>{
- let token;
- try{token=await getUsableToken();}
- catch(err){progressStatus.textContent="No se pudo renovar la sesión: "+err.message;updateUiState();return;}
- if(!token){updateUiState();authStatus.textContent="Tu sesión venció. Conectá nuevamente.";return;}
- const links=ntsUrlInput.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
- if(!links.length){progressStatus.textContent="Pegá primero uno o varios enlaces de NTS.";return;}
- createBtn.disabled=true;newPlaylistBtn.style.display="none";
- resultCard.style.display="block";resultHeader.innerHTML="";trackLog.innerHTML="";
- let createdPlaylist=null;
- try{
-  const episodes=[],seen=new Set();
-  for(const link of links){
-   const ep=parseNtsEpisodeUrl(link),key=episodeIdentity(ep);
-   if(!seen.has(key)){seen.add(key);episodes.push(ep);}
-  }
-  const allTracks=[],episodeDetails=[],episodeFailures=[];
-  for(let i=0;i<episodes.length;i++){
-   const ep=episodes[i];
-   progressStatus.textContent="Leyendo episodio "+(i+1)+"/"+episodes.length+"...";
-   try{
-    const date=await fetchNtsEpisodeDate(ep.showAlias,ep.episodeAlias);
-    const tracks=await fetchNtsTracklist(ep.showAlias,ep.episodeAlias);
-    const episodeIndex=episodeDetails.length;
-    episodeDetails.push({show:ep.showAlias,date,url:ep.originalUrl});
-    const seenInThisEpisode=new Set();
-    for(const t of tracks){
-     const trackKey=normalizeTrackKey(t.artist,t.title);
-     if(seenInThisEpisode.has(trackKey))continue;
-     seenInThisEpisode.add(trackKey);
-     allTracks.push({artist:t.artist,title:t.title,episodeIndex});
-    }
-    appendLog("✓ Tracklist leído: "+ep.showAlias+" / "+ep.episodeAlias,"found");
-   }catch(episodeError){
-    episodeFailures.push({url:ep.originalUrl,show:ep.showAlias,episode:ep.episodeAlias,error:episodeError.message||String(episodeError)});
-    appendLog("! No se pudo leer "+ep.showAlias+" / "+ep.episodeAlias+": "+(episodeError.message||episodeError)+" (se continúa con el siguiente episodio)","missing");
-   }
-  }
-  if(!episodeDetails.length){
-   throw new Error("No se pudo leer ningún tracklist. Se revisaron "+episodes.length+" enlaces y todos fallaron. No se creó ninguna playlist.");
-  }
-  if(!allTracks.length){
-   throw new Error("Los episodios leídos no contienen canciones utilizables. No se creó ninguna playlist.");
-  }
-
-  const searchCache=new Map(),foundUris=[];
-  const addedUrisByEpisode=new Map();
-  let missingCount=0,ambiguousCount=0;
-  for(let i=0;i<allTracks.length;i++){
-   const t=allTracks[i],key=normalizeTrackKey(t.artist,t.title);
-   progressStatus.textContent="Buscando en Spotify ("+(i+1)+"/"+allTracks.length+"): "+t.artist+" — "+t.title;
-   let match;
-   if(searchCache.has(key))match=searchCache.get(key);
-   else{
-    try{
-     match=await searchTrack(token,t.artist,t.title);
-     searchCache.set(key,match);
-    }catch(err){
-     if(isRateLimitError(err)){
-      resultHeader.innerHTML='<div class="warning-box">'+escapeHtml(showRateLimitMessage(err))+'</div>';
-      progressStatus.textContent="Proceso detenido. No se creó ninguna playlist.";
-      return;
-     }
-     throw err;
-    }
-   }
-   if(match.uri){
-    if(!addedUrisByEpisode.has(t.episodeIndex))addedUrisByEpisode.set(t.episodeIndex,new Set());
-    const episodeUris=addedUrisByEpisode.get(t.episodeIndex);
-    if(!episodeUris.has(match.uri)){
-     episodeUris.add(match.uri);foundUris.push(match.uri);
-     appendLog("✓ "+t.artist+" — "+t.title,"found");
-    }else{
-     appendLog("↳ "+t.artist+" — "+t.title+" (repetido dentro del episodio; se omitió)","missing");
-    }
-   }else if(match.ambiguous){
-    ambiguousCount++;appendLog("? "+t.artist+" — "+t.title+" (varias versiones coincidentes; no se eligió ninguna)","missing");
-   }else{
-    missingCount++;appendLog("✕ "+t.artist+" — "+t.title+" (no encontrado con coincidencia exacta)","missing");
-   }
-  }
-  if(!foundUris.length)throw new Error("No se encontraron canciones con coincidencia exacta. No se creó ninguna playlist.");
-
-  const playlistName=makeSuggestedPlaylistName(episodeDetails);
-  progressStatus.textContent="Creando playlist...";
-  createdPlaylist=await createPlaylist(token,playlistName);
-  progressStatus.textContent="Agregando "+foundUris.length+" canciones...";
-  try{
-   await addTracks(token,createdPlaylist.id,foundUris);
-  }catch(addErr){
-   const message=isRateLimitError(addErr)?showRateLimitMessage(addErr):addErr.message;
-   resultHeader.innerHTML='<div class="warning-box"><strong>La playlist se creó, pero Spotify detuvo la carga de canciones.</strong><br>'+escapeHtml(message)+'<br>La playlist puede haber quedado incompleta. <a href="'+escapeHtml(createdPlaylist.url)+'" target="_blank" rel="noopener noreferrer">Abrir playlist en Spotify →</a></div>';
-   progressStatus.textContent="Carga detenida. No se enviarán más solicitudes.";
-   return;
-  }
-  const episodeSummary=episodeFailures.length
-   ?'<div class="warning-box"><strong>Episodios que no se pudieron leer: '+episodeFailures.length+'</strong><br>'+episodeFailures.map(x=>escapeHtml(x.show+" / "+x.episode+": "+x.error)).join("<br>")+'</div>'
-   :'<div class="success-box">Todos los episodios enviados se pudieron leer.</div>';
-  resultHeader.innerHTML=episodeSummary+'<div class="success-box">Playlist creada: <strong>'+escapeHtml(playlistName)+'</strong><br>Episodios leídos: <strong>'+episodeDetails.length+'</strong> de '+episodes.length+'.<br>Encontrados: <strong>'+foundUris.length+'</strong> de <strong>'+allTracks.length+'</strong> temas.<br>'+(missingCount?'No encontrados: <strong>'+missingCount+'</strong><br>':"")+(ambiguousCount?'Coincidencias ambiguas: <strong>'+ambiguousCount+'</strong><br>':"")+'<a href="'+escapeHtml(createdPlaylist.url)+'" target="_blank" rel="noopener noreferrer">Abrir playlist en Spotify →</a></div>';
-  newPlaylistBtn.style.display="block";progressStatus.textContent="¡Listo!";
- }catch(err){
-  const message=isRateLimitError(err)?showRateLimitMessage(err):(err.message||String(err));
-  if(createdPlaylist){
-   resultHeader.innerHTML='<div class="warning-box">La playlist ya fue creada, pero ocurrió un error posterior: '+escapeHtml(message)+'<br><a href="'+escapeHtml(createdPlaylist.url)+'" target="_blank" rel="noopener noreferrer">Abrir playlist en Spotify →</a></div>';
-  }else{
-   resultHeader.innerHTML='<div class="error-box">Error: '+escapeHtml(message)+'</div>';
-  }
-  progressStatus.textContent="No se pudo completar la conversión.";
- }finally{
-  createBtn.disabled=false;
- }
-});
-
-newPlaylistBtn.addEventListener("click",()=>{
- ntsUrlInput.value="";resultHeader.innerHTML="";trackLog.innerHTML="";
- resultCard.style.display="none";newPlaylistBtn.style.display="none";
- progressStatus.textContent="";createBtn.disabled=false;
- window.scrollTo({top:0,behavior:"smooth"});ntsUrlInput.focus();
-});
-
-(async function init(){
- try{await handleOAuthCallback();}
- catch(err){authStatus.textContent="Error de autenticación: "+err.message;}
- finally{
-  updateUiState();
-  if(getValidToken())authStatus.textContent="";
- }
-})();
-
-})();
-</script>
-</body>
-</html>
+ return "NTS Recopilatorio / "+names.join(" + 
