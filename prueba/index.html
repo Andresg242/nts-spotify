@@ -92,6 +92,11 @@ const STORAGE_REFRESH="nts_spotify_test_refresh_token";
 const DEFAULT_CLIENT_ID="4469e6fb2eb04777b14473afa9b577ff";
 
 const $=id=>document.getElementById(id);
+// Acceso defensivo al almacenamiento: un bloqueo del navegador no debe
+// impedir que se dibuje el Client ID ni que se activen los controles.
+function storageGet(key){try{return window.localStorage.getItem(key);}catch(e){return null;}}
+function storageSet(key,value){try{window.localStorage.setItem(key,value);return true;}catch(e){return false;}}
+function storageRemove(key){try{window.localStorage.removeItem(key);return true;}catch(e){return false;}}
 const authSection=$("authSection"),appSection=$("appSection");
 const clientIdInput=$("clientIdInput"),loginBtn=$("loginBtn");
 const logoutBtn=$("logoutBtn"),authStatus=$("authStatus");
@@ -104,14 +109,14 @@ const diagnosticSection=$("diagnosticSection"),diagnosticContent=$("diagnosticCo
 const copyDiagnosticsBtn=$("copyDiagnosticsBtn");
 let diagnosticRecords=[];
 
-clientIdInput.value=localStorage.getItem(STORAGE_CLIENT_ID)||DEFAULT_CLIENT_ID;
+clientIdInput.value=(storageGet(STORAGE_CLIENT_ID)||"").trim()||DEFAULT_CLIENT_ID;
 
 function escapeHtml(v){
  return String(v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 }
 function getValidToken(){
- const token=localStorage.getItem(STORAGE_TOKEN);
- const expiry=Number(localStorage.getItem(STORAGE_EXPIRY)||0);
+ const token=storageGet(STORAGE_TOKEN);
+ const expiry=Number(storageGet(STORAGE_EXPIRY)||0);
  return token&&Date.now()<expiry?token:null;
 }
 function updateUiState(){
@@ -131,7 +136,7 @@ async function buildPkceChallenge(verifier){
 }
 function clearSpotifyCredentials(){
  for(const key of [STORAGE_TOKEN,STORAGE_EXPIRY,STORAGE_VERIFIER,STORAGE_OAUTH_STATE,STORAGE_REFRESH]){
-  localStorage.removeItem(key);
+  storageRemove(key);
  }
 }
 function tokenExpiry(expiresIn){
@@ -144,10 +149,9 @@ loginBtn.addEventListener("click",async()=>{
   const clientId=clientIdInput.value.trim();
   if(!clientId)throw new Error("Pegá tu Spotify Client ID.");
   if(!window.crypto||!crypto.subtle)throw new Error("Este navegador no permite autenticación segura.");
-  localStorage.setItem(STORAGE_CLIENT_ID,clientId);
+  if(!storageSet(STORAGE_CLIENT_ID,clientId))throw new Error("El navegador está bloqueando el almacenamiento local. Permití los datos del sitio para poder iniciar la conexión segura.");
   const verifier=randomString(64),state=randomString(32);
-  localStorage.setItem(STORAGE_VERIFIER,verifier);
-  localStorage.setItem(STORAGE_OAUTH_STATE,state);
+  if(!storageSet(STORAGE_VERIFIER,verifier)||!storageSet(STORAGE_OAUTH_STATE,state))throw new Error("No se pudieron guardar los datos temporales de autorización. Revisá los permisos de almacenamiento del navegador.");
   const challenge=await buildPkceChallenge(verifier);
   const params=new URLSearchParams({
    client_id:clientId,response_type:"code",redirect_uri:REDIRECT_URI,
@@ -176,15 +180,15 @@ async function handleOAuthCallback(){
  const code=params.get("code"),error=params.get("error");
  if(!code&&!error)return;
  const returnedState=params.get("state");
- const expectedState=localStorage.getItem(STORAGE_OAUTH_STATE);
+ const expectedState=storageGet(STORAGE_OAUTH_STATE);
  history.replaceState({},document.title,location.pathname);
  if(error)throw new Error("Spotify rechazó la autorización: "+error);
  if(!returnedState||!expectedState||returnedState!==expectedState){
   clearSpotifyCredentials();
   throw new Error("No se pudo validar la autorización (state). Volvé a conectar.");
  }
- const clientId=localStorage.getItem(STORAGE_CLIENT_ID);
- const verifier=localStorage.getItem(STORAGE_VERIFIER);
+ const clientId=storageGet(STORAGE_CLIENT_ID);
+ const verifier=storageGet(STORAGE_VERIFIER);
  if(!clientId||!verifier)throw new Error("Faltan datos de autorización. Volvé a conectar.");
  authStatus.textContent="Validando sesión...";
  const body=new URLSearchParams({
@@ -195,17 +199,16 @@ async function handleOAuthCallback(){
   method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:body.toString()
  });
  const data=await readJsonResponse(res);
- localStorage.removeItem(STORAGE_VERIFIER);
- localStorage.removeItem(STORAGE_OAUTH_STATE);
+ storageRemove(STORAGE_VERIFIER);
+ storageRemove(STORAGE_OAUTH_STATE);
  if(!res.ok||!data.access_token)throw new Error(data.error_description||data.error||("HTTP "+res.status));
- localStorage.setItem(STORAGE_TOKEN,data.access_token);
- localStorage.setItem(STORAGE_EXPIRY,tokenExpiry(data.expires_in));
- if(data.refresh_token)localStorage.setItem(STORAGE_REFRESH,data.refresh_token);
+ if(!storageSet(STORAGE_TOKEN,data.access_token)||!storageSet(STORAGE_EXPIRY,tokenExpiry(data.expires_in)))throw new Error("Spotify autorizó la cuenta, pero el navegador no permitió guardar la sesión. Permití el almacenamiento del sitio e intentá nuevamente.");
+ if(data.refresh_token)storageSet(STORAGE_REFRESH,data.refresh_token);
  authStatus.textContent="";
 }
 async function refreshAccessToken(){
- const refreshToken=localStorage.getItem(STORAGE_REFRESH);
- const clientId=localStorage.getItem(STORAGE_CLIENT_ID);
+ const refreshToken=storageGet(STORAGE_REFRESH);
+ const clientId=storageGet(STORAGE_CLIENT_ID);
  if(!refreshToken||!clientId)return null;
  const body=new URLSearchParams({client_id:clientId,grant_type:"refresh_token",refresh_token:refreshToken});
  const res=await fetch("https://accounts.spotify.com/api/token",{
@@ -216,9 +219,8 @@ async function refreshAccessToken(){
   if(res.status===400||res.status===401)clearSpotifyCredentials();
   throw new Error(data.error_description||data.error||("No se pudo renovar la sesión (HTTP "+res.status+")."));
  }
- localStorage.setItem(STORAGE_TOKEN,data.access_token);
- localStorage.setItem(STORAGE_EXPIRY,tokenExpiry(data.expires_in));
- if(data.refresh_token)localStorage.setItem(STORAGE_REFRESH,data.refresh_token);
+ if(!storageSet(STORAGE_TOKEN,data.access_token)||!storageSet(STORAGE_EXPIRY,tokenExpiry(data.expires_in)))throw new Error("Spotify autorizó la cuenta, pero el navegador no permitió guardar la sesión. Permití el almacenamiento del sitio e intentá nuevamente.");
+ if(data.refresh_token)storageSet(STORAGE_REFRESH,data.refresh_token);
  return data.access_token;
 }
 async function getUsableToken(){
@@ -367,16 +369,4 @@ function isRateLimitError(err){
 }
 function showRateLimitMessage(err){
  if(err.isQuotaExceeded){
-  return "Spotify confirmó que se agotó la cuota de la aplicación (QUOTA_EXCEEDED). Se detuvo el proceso y no se creó ninguna playlist. El trabajo interrumpido se descarta; la próxima conversión empezará desde cero.";
- }
- const wait=err.retryAfter?(" Spotify indicó Retry-After: "+err.retryAfter+" segundos."):"";
- return "Spotify respondió HTTP 429 (límite temporal o cuota no identificada). Para evitar más solicitudes, se detuvo el proceso y no se creó ninguna playlist."+wait+" Volvé a intentarlo más tarde.";
-}
-function episodeIdentity(ep){return ep.showAlias.toLowerCase()+"|"+ep.episodeAlias.toLowerCase();}
-function makeSuggestedPlaylistName(episodeDetails){
- if(episodeDetails.length===1){
-  const ep=episodeDetails[0];
-  return ep.show+(ep.date?" / "+ep.date:"");
- }
- const names=[...new Set(episodeDetails.map(ep=>ep.show))];
- return "NTS Recopilatorio / "+names.join(" + 
+  return "Spotify c
