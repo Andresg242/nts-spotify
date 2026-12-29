@@ -100,7 +100,7 @@ function storageRemove(key){try{window.localStorage.removeItem(key);return true;
 const authSection=$("authSection"),appSection=$("appSection");
 const clientIdInput=$("clientIdInput"),loginBtn=$("loginBtn");
 const logoutBtn=$("logoutBtn"),authStatus=$("authStatus");
-const ntsUrlInput=$("ntsUrlInput"),createBtn=$("createBtn");
+  const ntsUrlInput=$("ntsUrlInput"),createBtn=$("createBtn");
 const progressStatus=$("progressStatus"),resultCard=$("resultCard");
 const resultHeader=$("resultHeader"),trackLog=$("trackLog");
 const newPlaylistBtn=$("newPlaylistBtn");
@@ -298,7 +298,7 @@ function chooseExactSpotifyMatch(requestedArtist,requestedTitle,items){
  for(const item of items||[]){
   if(!item||!item.uri||!item.name)continue;
   if(normalizeText(item.name)!==wantedTitle)continue;
-  if(!artistMatch(requestedArtist,item.artists||[]))continue;
+     if(!artistMatch(requestedArtist,item.artists||[]))continue;
   matches.push(item);
  }
  const unique=[...new Map(matches.map(x=>[x.uri,x])).values()];
@@ -438,7 +438,7 @@ createBtn.addEventListener("click",async()=>{
  resultCard.style.display="block";resultHeader.innerHTML="";trackLog.innerHTML="";
  resultStats.style.display="none";resultLists.innerHTML="";diagnosticRecords=[];diagnosticSection.style.display="none";diagnosticContent.innerHTML="";
  let createdPlaylist=null;
- try{
+   try{
   const episodes=[],seen=new Set();
   for(const link of links){
    const ep=parseNtsEpisodeUrl(link),key=episodeIdentity(ep);
@@ -568,3 +568,4 @@ newPlaylistBtn.addEventListener("click",()=>{
 </script>
 </body>
 </html>
+  
