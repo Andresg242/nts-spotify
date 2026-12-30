@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0f1115">
+<title>NTS → Spotify</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--card2:#20242e;--text:#f3f5f8;--muted:#9aa2b1;--green:#1db954;--border:#2c313d;--red:#ff7272;--ok:#38d977;--orange:#ffbd59}
+*{box-sizing:border-box}
+body{margin:0;padding:20px 14px 48px;font-family:Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+.wrap{max-width:720px;margin:auto}h1{margin:0 0 6px;font-size:1.55rem}.sub{color:var(--muted);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px;margin-bottom:14px}
+label{display:block;color:var(--muted);margin-bottom:8px}
+input,textarea{width:100%;padding:13px;border-radius:10px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:16px;margin-bottom:12px}
+textarea{min-height:130px;resize:vertical;font-family:Arial,sans-serif;line-height:1.5}
+button{width:100%;padding:15px;border:0;border-radius:10px;font-size:17px;font-weight:bold;cursor:pointer;background:var(--green);color:#08120b;margin-bottom:9px}
+button:disabled{opacity:.5;cursor:wait}
+button.secondary{background:var(--card2);color:var(--text);border:1px solid var(--border);margin-bottom:0}
+button.home{background:#263b32;color:#38d977;border:1px solid #247a49;margin:15px 0 5px;padding:16px}
+.status{color:var(--muted);margin-top:8px;overflow-wrap:anywhere}.error-box{color:var(--red);font-weight:bold;overflow-wrap:anywhere}
+.warning-box{background:rgba(255,189,89,.10);border:1px solid rgba(255,189,89,.4);color:var(--orange);border-radius:12px;padding:14px;margin-bottom:14px;overflow-wrap:anywhere}
+.success-box{background:rgba(29,185,84,.14);border:1px solid rgba(29,185,84,.45);border-radius:12px;padding:15px;margin-bottom:14px;overflow-wrap:anywhere}
+.success-box a{color:#1ed760;font-weight:bold;text-decoration:none;display:inline-block;margin-top:12px}
+.log-list{margin:0;padding-left:22px;font-size:.95rem;overflow-wrap:anywhere}
+.found{color:var(--ok)}.missing{color:var(--muted)}.note{font-size:.9rem;color:var(--muted)}
+.small-button{font-size:14px;padding:10px}
+.result-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.result-stat{background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:10px;text-align:center}
+.result-stat strong{display:block;font-size:1.35rem}.result-stat span{display:block;color:var(--muted);font-size:.78rem}
+.track-section{margin-top:16px}.track-section h3{font-size:1rem;margin:0 0 8px}
+.track-item{padding:10px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.track-item:last-child{border-bottom:0}.track-item small{display:block;color:var(--muted);margin-top:4px}
+.track-item details,.diagnostic details{margin-top:7px;background:var(--card2);border-radius:8px;padding:9px;font-size:.86rem}
+.track-item summary,.diagnostic summary{cursor:pointer;color:#cbd2df;font-weight:bold}
+.diagnostic{margin-top:18px;border-top:1px solid var(--border);padding-top:12px}
+.diagnostic pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto;font-size:12px;color:#cbd2df}
+@media(max-width:420px){.result-stats{gap:5px}.result-stat{padding:8px 4px}.result-stat strong{font-size:1.15rem}.result-stat span{font-size:.7rem}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>NTS → Spotify</h1>
+<p class="sub">Pegá uno o varios enlaces de episodios de NTS y creá tu playlist en Spotify.</p>
+
+<div id="authSection" class="card">
+  <label for="clientIdInput">Spotify Client ID</label>
+  <input id="clientIdInput" type="text" value="4469e6fb2eb04777b14473afa9b577ff" placeholder="Spotify Client ID" autocomplete="off">
+  <button id="loginBtn" type="button">Conectar con Spotify</button>
+  <div id="authStatus" class="status"></div>
+  <p class="note">La conexión utiliza autorización segura PKCE. Las credenciales se guardan en este navegador para mantener la sesión.</p>
+</div>
+
+<div id="appSection" class="card" style="display:none">
+  <label for="ntsUrlInput">URL del episodio de NTS</label>
+  <textarea id="ntsUrlInput" placeholder="Pegá un enlace por renglón.&#10;&#10;Un episodio = playlist individual.&#10;Varios episodios = una playlist recopilatoria."></textarea>
+  <button id="createBtn" type="button">Crear Playlist</button>
+  <button id="logoutBtn" class="secondary" type="button">Desconectar cuenta</button>
+  <div id="progressStatus" class="status"></div>
+</div>
+
+<div id="resultCard" class="card" style="display:none">
+  <div id="resultHeader"></div>
+  <div id="resultStats" class="result-stats" style="display:none"></div>
+  <div id="resultLists"></div>
+  <section id="diagnosticSection" class="diagnostic" style="display:none">
+    <h3>Diagnóstico técnico</h3>
+    <p class="note">Información de esta conversión, mantenida solo en esta página. No se guardan respuestas de Spotify en el almacenamiento del navegador. La selección prioriza el ISRC de NTS; si varios resultados comparten ese ISRC, se agrupan como la misma grabación y se usa un registro de Spotify como representante. Sin ISRC coincidente, las versiones distintas siguen sujetas a revisión.</p>
+    <button id="copyDiagnosticsBtn" class="secondary small-button" type="button">Copiar diagnóstico completo</button>
+    <div id="diagnosticContent"></div>
+  </section>
+  <button id="newPlaylistBtn" class="home" type="button" style="display:none">＋ Crear otra playlist</button>
+  <ul id="trackLog" class="log-list"></ul>
+</div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* NTS → Spotify | Versión de prueba independiente.
+   No modifica la versión publicada ni comparte almacenamiento con ROVR. */
+
+const REDIRECT_URI="https://andresg242.github.io/nts-spotify/prueba/";
+const SCOPES="playlist-modify-public playlist-modify-private";
+const STORAGE_CLIENT_ID="nts_spotify_test_client_id";
+const STORAGE_TOKEN="nts_spotify_test_access_token";
+const STORAGE_EXPIRY="nts_spotify_test_token_expiry";
+const STORAGE_VERIFIER="nts_spotify_test_code_verifier";
+const STORAGE_OAUTH_STATE="nts_spotify_test_oauth_state";
+const STORAGE_REFRESH="nts_spotify_test_refresh_token";
+const DEFAULT_CLIENT_ID="4469e6fb2eb04777b14473afa9b577ff";
+
+const $=id=>document.getElementById(id);
+// Acceso defensivo al almacenamiento: un bloqueo del navegador no debe
+// impedir que se dibuje el Client ID ni que se activen los controles.
+function storageGet(key){try{return window.localStorage.getItem(key);}catch(e){return null;}}
+function storageSet(key,value){try{window.localStorage.setItem(key,value);return true;}catch(e){return false;}}
+function storageRemove(key){try{window.localStorage.removeItem(key);return true;}catch(e){return false;}}
+const authSection=$("authSection"),appSection=$("appSection");
+const clientIdInput=$("clientIdInput"),loginBtn=$("loginBtn");
+const logoutBtn=$("logoutBtn"),authStatus=$("authStatus");
+const ntsUrlInput=$("ntsUrlInput"),createBtn=$("createBtn");
+const progressStatus=$("progressStatus"),resultCard=$("resultCard");
+const resultHeader=$("resultHeader"),trackLog=$("trackLog");
+const newPlaylistBtn=$("newPlaylistBtn");
+const resultStats=$("resultStats"),resultLists=$("resultLists");
+const diagnosticSection=$("diagnosticSection"),diagnosticContent=$("diagnosticContent");
+const copyDiagnosticsBtn=$("copyDiagnosticsBtn");
+let diagnosticRecords=[];
+
+clientIdInput.value=(storageGet(STORAGE_CLIENT_ID)||"").trim()||DEFAULT_CLIENT_ID;
+
+function escapeHtml(v){
+ return String(v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
+function getValidToken(){
+ const token=storageGet(STORAGE_TOKEN);
+ const expiry=Number(storageGet(STORAGE_EXPIRY)||0);
+ return token&&Date.now()<expiry?token:null;
+}
+function updateUiState(){
+ const connected=!!getValidToken();
+ authSection.style.display=connected?"none":"block";
+ appSection.style.display=connected?"block":"none";
+}
+function randomString(length){
+ const chars="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+ const bytes=new Uint8Array(length);crypto.getRandomValues(bytes);
+ return Array.from(bytes,b=>chars[b%chars.length]).join("");
+}
+async function buildPkceChallenge(verifier){
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier));
+ const binary=Array.from(new Uint8Array(digest)).map(b=>String.fromCharCode(b)).join("");
+ return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function clearSpotifyCredentials(){
+ for(const key of [STORAGE_TOKEN,STORAGE_EXPIRY,STORAGE_VERIFIER,STORAGE_OAUTH_STATE,STORAGE_REFRESH]){
+  storageRemove(key);
+ }
+}
+function tokenExpiry(expiresIn){
+ return String(Date.now()+Number(expiresIn||3600)*1000-30000);
+}
+
+loginBtn.addEventListener("click",async()=>{
+ loginBtn.disabled=true;authStatus.textContent="Preparando conexión con Spotify...";
+ try{
+  const clientId=clientIdInput.value.trim();
+  if(!clientId)throw new Error("Pegá tu Spotify Client ID.");
+  if(!window.crypto||!crypto.subtle)throw new Error("Este navegador no permite autenticación segura.");
+  if(!storageSet(STORAGE_CLIENT_ID,clientId))throw new Error("El navegador está bloqueando el almacenamiento local. Permití los datos del sitio para poder iniciar la conexión segura.");
+  const verifier=randomString(64),state=randomString(32);
+  if(!storageSet(STORAGE_VERIFIER,verifier)||!storageSet(STORAGE_OAUTH_STATE,state))throw new Error("No se pudieron guardar los datos temporales de autorización. Revisá los permisos de almacenamiento del navegador.");
+  const challenge=await buildPkceChallenge(verifier);
+  const params=new URLSearchParams({
+   client_id:clientId,response_type:"code",redirect_uri:REDIRECT_URI,
+   code_challenge_method:"S256",code_challenge:challenge,scope:SCOPES,state
+  });
+  authStatus.textContent="Abriendo autorización de Spotify...";
+  window.location.assign("https://accounts.spotify.com/authorize?"+params.toString());
+ }catch(err){
+  authStatus.textContent="No se pudo iniciar la conexión: "+err.message;
+  loginBtn.disabled=false;
+ }
+});
+
+logoutBtn.addEventListener("click",()=>{
+ clearSpotifyCredentials();
+ progressStatus.textContent="Sesión desconectada.";
+ updateUiState();
+});
+
+async function readJsonResponse(res){
+ const raw=await res.text();
+ try{return raw?JSON.parse(raw):{};}catch(e){return {raw_response:raw};}
+}
+async function handleOAuthCallback(){
+ const params=new URLSearchParams(location.search);
+ const code=params.get("code"),error=params.get("error");
+ if(!code&&!error)return;
+ const returnedState=params.get("state");
+ const expectedState=storageGet(STORAGE_OAUTH_STATE);
+ history.replaceState({},document.title,location.pathname);
+ if(error)throw new Error("Spotify rechazó la autorización: "+error);
+ if(!returnedState||!expectedState||returnedState!==expectedState){
+  clearSpotifyCredentials();
+  throw new Error("No se pudo validar la autorización (state). Volvé a conectar.");
+ }
+ const clientId=storageGet(STORAGE_CLIENT_ID);
+ const verifier=storageGet(STORAGE_VERIFIER);
+ if(!clientId||!verifier)throw new Error("Faltan datos de autorización. Volvé a conectar.");
+ authStatus.textContent="Validando sesión...";
+ const body=new URLSearchParams({
+  client_id:clientId,grant_type:"authorization_code",code,
+  redirect_uri:REDIRECT_URI,code_verifier:verifier
+ });
+ const res=await fetch("https://accounts.spotify.com/api/token",{
+  method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:body.toString()
+ });
+ const data=await readJsonResponse(res);
+ storageRemove(STORAGE_VERIFIER);
+ storageRemove(STORAGE_OAUTH_STATE);
+ if(!res.ok||!data.access_token)throw new Error(data.error_description||data.error||("HTTP "+res.status));
+ if(!storageSet(STORAGE_TOKEN,data.access_token)||!storageSet(STORAGE_EXPIRY,tokenExpiry(data.expires_in)))throw new Error("Spotify autorizó la cuenta, pero el navegador no permitió guardar la sesión. Permití el almacenamiento del sitio e intentá nuevamente.");
+ if(data.refresh_token)storageSet(STORAGE_REFRESH,data.refresh_token);
+ authStatus.textContent="";
+}
+async function refreshAccessToken(){
+ const refreshToken=storageGet(STORAGE_REFRESH);
+ const clientId=storageGet(STORAGE_CLIENT_ID);
+ if(!refreshToken||!clientId)return null;
+ const body=new URLSearchParams({client_id:clientId,grant_type:"refresh_token",refresh_token:refreshToken});
+ const res=await fetch("https://accounts.spotify.com/api/token",{
+  method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:body.toString()
+ });
+ const data=await readJsonResponse(res);
+ if(!res.ok||!data.access_token){
+  if(res.status===400||res.status===401)clearSpotifyCredentials();
+  throw new Error(data.error_description||data.error||("No se pudo renovar la sesión (HTTP "+res.status+")."));
+ }
+ if(!storageSet(STORAGE_TOKEN,data.access_token)||!storageSet(STORAGE_EXPIRY,tokenExpiry(data.expires_in)))throw new Error("Spotify autorizó la cuenta, pero el navegador no permitió guardar la sesión. Permití el almacenamiento del sitio e intentá nuevamente.");
+ if(data.refresh_token)storageSet(STORAGE_REFRESH,data.refresh_token);
+ return data.access_token;
+}
+async function getUsableToken(){
+ const valid=getValidToken();
+ if(valid)return valid;
+ const refreshed=await refreshAccessToken();
+ return refreshed;
+}
+
+function parseNtsEpisodeUrl(raw){
+ let url;try{url=new URL(raw.trim());}catch(e){throw new Error("Enlace inválido: "+raw);}
+ if(url.protocol!=="https:"||(url.hostname!=="www.nts.live"&&url.hostname!=="nts.live")){
+  throw new Error("El enlace debe ser HTTPS y pertenecer a NTS: "+raw);
+ }
+ const parts=url.pathname.split("/").filter(Boolean),s=parts.indexOf("shows"),e=parts.indexOf("episodes");
+ if(s<0||e<0||!parts[s+1]||!parts[e+1])throw new Error("El enlace no tiene formato de episodio NTS: "+raw);
+ return {showAlias:decodeURIComponent(parts[s+1]),episodeAlias:decodeURIComponent(parts[e+1]),originalUrl:raw.trim()};
+}
+async function fetchNtsTracklist(show,episode){
+ const apiUrl="https://www.nts.live/api/v2/shows/"+encodeURIComponent(show)+"/episodes/"+encodeURIComponent(episode)+"/tracklist";
+ const res=await fetch(apiUrl);
+ if(!res.ok)throw new Error("Error leyendo tracklist de NTS: HTTP "+res.status+" ("+episode+").");
+ const data=await res.json();
+ const items=Array.isArray(data.results)?data.results:(Array.isArray(data.tracks)?data.tracks:[]);
+ const tracks=[];
+ for(const item of items){
+  const title=String(item.title||item.trackTitle||"").trim();
+  const artist=String(item.artist||item.artistName||"").trim();
+  if(title||artist)tracks.push({artist:artist||"Artista desconocido",title:title||"Tema sin título",raw:item});
+ }
+ if(!tracks.length)throw new Error("Este episodio no tiene tracklist disponible: "+episode);
+ return tracks;
+}
+async function fetchNtsEpisodeDate(show,episode){
+ const apiUrl="https://www.nts.live/api/v2/shows/"+encodeURIComponent(show)+"/episodes/"+encodeURIComponent(episode);
+ try{
+  const res=await fetch(apiUrl);if(!res.ok)return "";
+  const data=await res.json(),candidates=[];
+  function walk(o,d){
+   if(!o||typeof o!=="object"||d>8)return;
+   if(!Array.isArray(o)){
+    for(const k of ["broadcast","start_timestamp","broadcast_date","date","published_at"])if(o[k])candidates.push(o[k]);
+   }
+   for(const v of Object.values(o))if(v&&typeof v==="object")walk(v,d+1);
+  }
+  walk(data,0);
+  for(const value of candidates){
+   if(typeof value==="object")continue;
+   const m=String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+   if(m)return m[3]+"-"+m[2]+"-"+m[1];
+   const dt=new Date(value);
+   if(!isNaN(dt.getTime()))return String(dt.getUTCDate()).padStart(2,"0")+"-"+String(dt.getUTCMonth()+1).padStart(2,"0")+"-"+dt.getUTCFullYear();
+  }
+ }catch(e){}
+ return "";
+}
+function normalizeText(value){
+ return String(value||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+  .replace(/[’‘`´]/g,"'").replace(/&/g," and ").replace(/[^a-z0-9]+/g," ").replace(/\s+/g," ").trim();
+}
+function normalizeCompact(value){return normalizeText(value).replace(/\s+/g,"");}
+function normalizeTrackKey(artist,title){return normalizeText(artist)+"|"+normalizeText(title);}
+function artistMatch(requested,candidateArtists){
+ const wanted=normalizeText(requested),compact=normalizeCompact(requested);
+ const names=(candidateArtists||[]).map(a=>normalizeText(a.name));
+ if(names.includes(wanted))return true;
+ if(normalizeText((candidateArtists||[]).map(a=>a.name).join(" "))===wanted)return true;
+ // Permite diferencias de espacios/puntuación, por ejemplo “23 Degrees” / “23degrees”.
+ return (candidateArtists||[]).some(a=>normalizeCompact(a.name)===compact);
+}
+const VERSION_MARKERS=/\b(live|remaster(?:ed)?|extended|long version|short version|radio edit|single edit|album version|demo|acoustic|instrumental|mono|stereo|session|alternate take|re recorded)\b/i;
+function hasExplicitVersion(value){return VERSION_MARKERS.test(String(value||""));}
+function baseVersionTitle(value){
+ return normalizeText(String(value||"")
+  .replace(/\s*[-–—:]\s*(?:\d{4}\s+)?(?:live|\d{4}\s+remaster(?:ed)?|remaster(?:ed)?|extended(?: mix)?|long version|short version|radio edit|single edit|album version|demo|acoustic|instrumental|mono|stereo|session).*$/i,""));
+}
+function isClearlyNonOriginal(item){
+ const text=(String(item?.name||"")+" "+String(item?.album?.name||""));
+ return VERSION_MARKERS.test(text)||/\b(deluxe|anniversary|expanded edition)\b/i.test(text);
+}
+function chooseExactSpotifyMatch(requestedArtist,requestedTitle,items,rawNts){
+ const wantedTitle=normalizeText(requestedTitle);
+ const requestedHasVersion=hasExplicitVersion(requestedTitle);
+ const all=(items||[]).filter(item=>item&&item.uri&&item.name);
+ const titleCompatible=item=>{
+  const candidate=normalizeText(item.name);
+  return candidate===wantedTitle || (!requestedHasVersion && baseVersionTitle(item.name)===baseVersionTitle(requestedTitle));
+ };
+ const isrcKey=value=>String(value||"").replace(/[^a-z0-9]/gi,"").toUpperCase();
+ const ntsIsrc=isrcKey(rawNts?.isrc_id||rawNts?.isrc);
+ const uniqueByUri=list=>[...new Map(list.map(item=>[item.uri,item])).values()];
+
+ // Prioridad global al ISRC: no exigir título literal, porque Spotify puede
+ // añadir créditos, “Long Version”, “LP Mix” o “2008 Remaster”.
+ // Para evitar falsos positivos, se exige artista compatible o título exacto/
+ // compatible junto con el ISRC idéntico (caso de alias como Jorge Ben/Jorge Ben Jor).
+ if(ntsIsrc){
+  const byIsrc=uniqueByUri(all.filter(item=>isrcKey(item.external_ids?.isrc)===ntsIsrc));
+  const confirmed=byIsrc.filter(item=>artistMatch(requestedArtist,item.artists||[]) || titleCompatible(item));
+  if(confirmed.length){
+   const representative=confirmed[0];
+   return {uri:representative.uri,ambiguous:false,
+    selectionReason:confirmed.length>1
+     ?"ISRC coincidente; "+confirmed.length+" publicaciones agrupadas como una misma grabación"
+     :"ISRC coincidente"};
+  }
+ }
+
+ // Si NTS aporta ISRC y Spotify devolvió una grabación con título/artista
+ // compatibles pero ISRC distinto, no aceptar por nombre solamente.
+ const compatible=uniqueByUri(all.filter(item=>artistMatch(requestedArtist,item.artists||[])&&titleCompatible(item)));
+ if(ntsIsrc && compatible.some(item=>isrcKey(item.external_ids?.isrc) && isrcKey(item.external_ids?.isrc)!==ntsIsrc)){
+  return {uri:null,ambiguous:true,selectionReason:"conflicto de ISRC: Spotify devuelve una grabación compatible con ISRC distinto"};
+ }
+ if(compatible.length===1){
+  return {uri:compatible[0].uri,ambiguous:false,
+   selectionReason:normalizeText(compatible[0].name)===wantedTitle?"coincidencia exacta":"única variante compatible"};
+ }
+ if(compatible.length>1){
+  if(!requestedHasVersion){
+   const originals=compatible.filter(item=>!isClearlyNonOriginal(item));
+   if(originals.length===1)return {uri:originals[0].uri,ambiguous:false,selectionReason:"versión sin marcador de edición preferida"};
+  }
+  return {uri:null,ambiguous:true,selectionReason:"varias versiones compatibles sin una original identificable"};
+ }
+ return {uri:null,ambiguous:false,selectionReason:"sin coincidencia suficientemente segura"};
+}
+async function spotifyFetch(token,url,options={}){
+ const method=options.method||"GET";
+ const headers={Authorization:"Bearer "+token};
+ if(options.body!==undefined)headers["Content-Type"]="application/json";
+ const res=await fetch(url,{method,headers,body:options.body});
+ const data=await readJsonResponse(res);
+ if(!res.ok){
+  const errorData=data.error||{};
+  const reason=errorData.reason||data.reason||"";
+  const retryAfter=res.headers.get("Retry-After");
+  const err=new Error(errorData.message||data.error_description||("Spotify respondió HTTP "+res.status+"."));
+  err.status=res.status;err.reason=reason;err.retryAfter=retryAfter;err.endpoint=new URL(url).pathname;
+  err.isQuotaExceeded=reason==="QUOTA_EXCEEDED"||String(data.error_description||"").includes("QUOTA_EXCEEDED");
+  throw err;
+ }
+ return data;
+}
+function candidatesUrl(items,uri){const item=(items||[]).find(x=>x.uri===uri);return item?.external_urls?.spotify||null;}
+async function searchTrack(token,artist,title,rawNts){
+ const query='track:"'+title.replace(/"/g," ")+'" artist:"'+artist.replace(/"/g," ")+'"';
+ const params=new URLSearchParams({q:query,type:"track",limit:"10"});
+ const url="https://api.spotify.com/v1/search?"+params;
+ const data=await spotifyFetch(token,url);
+ const items=data?.tracks?.items||[];
+ const result=chooseExactSpotifyMatch(artist,title,items,rawNts);
+ const candidates=items.map(item=>({
+  id:item.id||null,name:item.name||"",artists:(item.artists||[]).map(a=>a.name),
+  album:item.album?.name||"",release_date:item.album?.release_date||"",
+  duration_ms:item.duration_ms??null,isrc:item.external_ids?.isrc||null,uri:item.uri||null,
+  spotify_url:item.external_urls?.spotify||null,
+  exact_title:normalizeText(item.name)===normalizeText(title),
+  compatible_title:normalizeText(item.name)===normalizeText(title)||baseVersionTitle(item.name)===baseVersionTitle(title),
+  isrc_match:!!rawNts?.isrc_id&&String(item.external_ids?.isrc||"").replace(/[^a-z0-9]/gi,"").toUpperCase()===String(rawNts.isrc_id).replace(/[^a-z0-9]/gi,"").toUpperCase(),
+  exact_artist:artistMatch(artist,item.artists||[])
+ }));
+ return {
+  ...result,query,endpoint:"/v1/search",http:200,market:"No enviado",
+  spotifyUrl:candidatesUrl(items,result.uri),
+  total:Number(data?.tracks?.total??items.length),returned:items.length,candidates,
+  rawNts:rawNts??null,
+  selectionReason:result.selectionReason||null,
+  classification:result.uri?(result.selectionReason?.startsWith("ISRC coincidente")?"coincidencia confirmada por ISRC":result.selectionReason==="versión sin marcador de edición preferida"?"versión sin marcador de edición seleccionada":"coincidencia exacta aceptada"):result.ambiguous?"varias versiones compatibles; requiere revisión":(Number(data?.tracks?.total??items.length)===0?"Spotify devolvió cero resultados":"Spotify devolvió candidatos, pero ninguno superó el filtro seguro")
+ };
+}
+async function createPlaylist(token,name){
+ const safeName=String(name||"NTS Playlist").trim().slice(0,100);
+ if(!safeName)throw new Error("El nombre de la playlist está vacío.");
+ const payload={name:safeName,public:false};
+ const data=await spotifyFetch(token,"https://api.spotify.com/v1/me/playlists",{
+  method:"POST",body:JSON.stringify(payload)
+ });
+ if(!data.id)throw new Error("Spotify no devolvió el ID de la playlist.");
+ return {id:data.id,url:data.external_urls?.spotify||"https://open.spotify.com/playlist/"+data.id};
+}
+async function addTracks(token,playlistId,uris){
+ for(let i=0;i<uris.length;i+=100){
+  await spotifyFetch(token,"https://api.spotify.com/v1/playlists/"+encodeURIComponent(playlistId)+"/items",{
+   method:"POST",body:JSON.stringify({uris:uris.slice(i,i+100)})
+  });
+ }
+}
+function isRateLimitError(err){
+ return !!err&&err.status===429;
+}
+function showRateLimitMessage(err){
+ if(err.isQuotaExceeded){
+  return "Spotify confirmó que se agotó la cuota de la aplicación (QUOTA_EXCEEDED). Se detuvo el proceso y no se creó ninguna playlist. El trabajo interrumpido se descarta; la próxima conversión empezará desde cero.";
+ }
+ const wait=err.retryAfter?(" Spotify indicó Retry-After: "+err.retryAfter+" segundos."):"";
+ return "Spotify respondió HTTP 429 (límite temporal o cuota no identificada). Para evitar más solicitudes, se detuvo el proceso y no se creó ninguna playlist."+wait+" Volvé a intentarlo más tarde.";
+}
+function episodeIdentity(ep){return ep.showAlias.toLowerCase()+"|"+ep.episodeAlias.toLowerCase();}
+function makeSuggestedPlaylistName(episodeDetails){
+ if(episodeDetails.length===1){
+  const ep=episodeDetails[0];
+  return ep.show+(ep.date?" / "+ep.date:"");
+ }
+ const names=[...new Set(episodeDetails.map(ep=>ep.show))];
+ return "NTS Recopilatorio / "+names.join(" + ");
+}
+function appendLog(text,className){
+ const li=document.createElement("li");li.className=className||"";li.textContent=text;trackLog.appendChild(li);
+}
+function safeJson(value){try{return JSON.stringify(value,null,2);}catch(e){return String(value);}}
+function renderDiagnostics(){
+ diagnosticSection.style.display=diagnosticRecords.length?"block":"none";
+ diagnosticContent.innerHTML="";
+ diagnosticRecords.forEach((record,index)=>{
+  const details=document.createElement("details");
+  const summary=document.createElement("summary");
+  summary.textContent=(index+1)+". "+record.artist+" — "+record.title+" · "+(record.classification||record.error||"diagnóstico");
+  const pre=document.createElement("pre");pre.textContent=safeJson(record);
+  details.append(summary,pre);diagnosticContent.appendChild(details);
+ });
+}
+function renderTrackResults(records,episodeFailures,summary){
+ const found=records.filter(x=>x.match?.uri),ambiguous=records.filter(x=>x.match?.ambiguous),missing=records.filter(x=>!x.match?.uri&&!x.match?.ambiguous);
+ resultStats.style.display="grid";
+ resultStats.innerHTML='<div class="result-stat"><strong>'+found.length+'</strong><span>Encontrados</span></div><div class="result-stat"><strong>'+missing.length+'</strong><span>Sin coincidencia</span></div><div class="result-stat"><strong>'+ambiguous.length+'</strong><span>Ambiguos</span></div>';
+ const groups=[['Encontrados',found,'found'],['No encontrados',missing,'missing'],['Coincidencias ambiguas',ambiguous,'ambiguous']];
+ resultLists.innerHTML="";
+ groups.forEach(([label,items,kind])=>{
+  const section=document.createElement("section");section.className="track-section";
+  const h=document.createElement("h3");h.textContent=label+" ("+items.length+")";section.appendChild(h);
+  if(!items.length){const p=document.createElement("p");p.className="note";p.textContent="Ninguno.";section.appendChild(p);}
+  items.forEach(item=>{
+   const row=document.createElement("div");row.className="track-item";
+   const title=document.createElement("strong");title.textContent=(kind==="found"?"✓ ":kind==="ambiguous"?"? ":"✕ ")+item.artist+" — "+item.title;row.appendChild(title);
+   const meta=document.createElement("small");meta.textContent=item.match?.classification||"";row.appendChild(meta);
+   if(kind==="found"&&item.match?.spotifyUrl){const a=document.createElement("a");a.href=item.match.spotifyUrl;a.target="_blank";a.rel="noopener noreferrer";a.textContent="Ver en Spotify";a.style.color="#1ed760";row.appendChild(a);}
+   const d=document.createElement("details"),sum=document.createElement("summary"),pre=document.createElement("pre");sum.textContent="Ver detalle de esta canción";pre.textContent=safeJson(item.match||item);d.append(sum,pre);row.appendChild(d);section.appendChild(row);
+  });
+  resultLists.appendChild(section);
+ });
+ if(episodeFailures.length){const section=document.createElement("section");section.className="track-section";const h=document.createElement("h3");h.textContent="Episodios con errores de lectura ("+episodeFailures.length+")";section.appendChild(h);episodeFailures.forEach(x=>{const p=document.createElement("p");p.className="note";p.textContent=x.show+" / "+x.episode+": "+x.error;section.appendChild(p);});resultLists.appendChild(section);}
+ if(summary)resultHeader.insertAdjacentHTML("beforeend",summary);
+ renderDiagnostics();
+}
+copyDiagnosticsBtn.addEventListener("click",async()=>{
+ const text=safeJson(diagnosticRecords);
+ try{await navigator.clipboard.writeText(text);progressStatus.textContent="Diagnóstico copiado.";}
+ catch(e){progressStatus.textContent="No se pudo copiar automáticamente. Abrí los detalles y copiá el texto manualmente.";}
+});
+
+createBtn.addEventListener("click",async()=>{
+ let token;
+ try{token=await getUsableToken();}
+ catch(err){progressStatus.textContent="No se pudo renovar la sesión: "+err.message;updateUiState();return;}
+ if(!token){updateUiState();authStatus.textContent="Tu sesión venció. Conectá nuevamente.";return;}
+ const links=ntsUrlInput.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ if(!links.length){progressStatus.textContent="Pegá primero uno o varios enlaces de NTS.";return;}
+ createBtn.disabled=true;newPlaylistBtn.style.display="none";
+ resultCard.style.display="block";resultHeader.innerHTML="";trackLog.innerHTML="";
+ resultStats.style.display="none";resultLists.innerHTML="";diagnosticRecords=[];diagnosticSection.style.display="none";diagnosticContent.innerHTML="";
+ let createdPlaylist=null;
+ try{
+  const episodes=[],seen=new Set();
+  for(const link of links){
+   const ep=parseNtsEpisodeUrl(link),key=episodeIdentity(ep);
+   if(!seen.has(key)){seen.add(key);episodes.push(ep);}
+  }
+  const allTracks=[],episodeDetails=[],episodeFailures=[];
+  for(let i=0;i<episodes.length;i++){
+   const ep=episodes[i];
+   progressStatus.textContent="Leyendo episodio "+(i+1)+"/"+episodes.length+"...";
+   try{
+    const date=await fetchNtsEpisodeDate(ep.showAlias,ep.episodeAlias);
+    const tracks=await fetchNtsTracklist(ep.showAlias,ep.episodeAlias);
+    const episodeIndex=episodeDetails.length;
+    episodeDetails.push({show:ep.showAlias,date,url:ep.originalUrl});
+    const seenInThisEpisode=new Set();
+    for(const t of tracks){
+     const trackKey=normalizeTrackKey(t.artist,t.title);
+     if(seenInThisEpisode.has(trackKey))continue;
+     seenInThisEpisode.add(trackKey);
+     allTracks.push({artist:t.artist,title:t.title,episodeIndex,rawNts:t.raw??null});
+    }
+    appendLog("✓ Tracklist leído: "+ep.showAlias+" / "+ep.episodeAlias,"found");
+   }catch(episodeError){
+    episodeFailures.push({url:ep.originalUrl,show:ep.showAlias,episode:ep.episodeAlias,error:episodeError.message||String(episodeError)});
+    appendLog("! No se pudo leer "+ep.showAlias+" / "+ep.episodeAlias+": "+(episodeError.message||episodeError)+" (se continúa con el siguiente episodio)","missing");
+   }
+  }
+  if(!episodeDetails.length){
+   throw new Error("No se pudo leer ningún tracklist. Se revisaron "+episodes.length+" enlaces y todos fallaron. No se creó ninguna playlist.");
+  }
+  if(!allTracks.length){
+   throw new Error("Los episodios leídos no contienen canciones utilizables. No se creó ninguna playlist.");
+  }
+
+  const searchCache=new Map(),foundUris=[],trackResults=[];
+  const addedUrisByEpisode=new Map();
+  let missingCount=0,ambiguousCount=0;
+  for(let i=0;i<allTracks.length;i++){
+   const t=allTracks[i],key=normalizeTrackKey(t.artist,t.title);
+   progressStatus.textContent="Buscando en Spotify ("+(i+1)+"/"+allTracks.length+"): "+t.artist+" — "+t.title;
+   let match;
+   if(searchCache.has(key)){
+    const cached=searchCache.get(key);match={...cached,cache:"Resultado reutilizado dentro de esta conversión; no se hizo otra solicitud.",rawNts:t.rawNts};
+   }else{
+    try{
+     match=await searchTrack(token,t.artist,t.title,t.rawNts);
+     searchCache.set(key,match);
+    }catch(err){
+     const failure={artist:t.artist,title:t.title,rawNts:t.rawNts,query:'track:"'+t.title.replace(/"/g," ")+'" artist:"'+t.artist.replace(/"/g," ")+'"',endpoint:err.endpoint||"/v1/search",http:err.status||null,error:err.message||String(err),reason:err.reason||"",retryAfter:err.retryAfter||null,isQuotaExceeded:!!err.isQuotaExceeded};
+     diagnosticRecords.push(failure);renderDiagnostics();
+     if(isRateLimitError(err)){
+      resultHeader.innerHTML='<div class="warning-box">'+escapeHtml(showRateLimitMessage(err))+'</div>';
+      progressStatus.textContent="Proceso detenido. No se creó ninguna playlist.";
+      return;
+     }
+     failure.classification="error de solicitud; la conversión se interrumpió";
+     renderDiagnostics();throw err;
+    }
+   }
+   const record={artist:t.artist,title:t.title,episodeIndex:t.episodeIndex,match};trackResults.push(record);diagnosticRecords.push({artist:t.artist,title:t.title,rawNts:t.rawNts,query:match.query||null,endpoint:match.endpoint||"/v1/search",http:match.http||null,market:match.market||"No enviado",total:match.total??null,returned:match.returned??null,classification:match.classification||"",selectionReason:match.selectionReason||null,cache:match.cache||null,candidates:match.candidates||[],selectedUri:match.uri||null,spotifyUrl:match.candidates?.find(c=>c.uri===match.uri)?.spotify_url||null});
+   if(match.uri){
+    if(!addedUrisByEpisode.has(t.episodeIndex))addedUrisByEpisode.set(t.episodeIndex,new Set());
+    const episodeUris=addedUrisByEpisode.get(t.episodeIndex);
+    if(!episodeUris.has(match.uri)){
+     episodeUris.add(match.uri);foundUris.push(match.uri);
+     appendLog("✓ "+t.artist+" — "+t.title,"found");
+    }else{
+     appendLog("↳ "+t.artist+" — "+t.title+" (repetido dentro del episodio; se omitió)","missing");
+    }
+   }else if(match.ambiguous){
+    ambiguousCount++;appendLog("? "+t.artist+" — "+t.title+" (varias versiones coincidentes; no se eligió ninguna)","missing");
+   }else{
+    missingCount++;appendLog("✕ "+t.artist+" — "+t.title+(match.total===0?" (Spotify devolvió cero resultados)":" (hubo candidatos, pero ninguno superó el filtro seguro)"),"missing");
+   }
+  }
+  renderTrackResults(trackResults,episodeFailures);
+  if(!foundUris.length)throw new Error("No se encontraron canciones con coincidencia exacta. No se creó ninguna playlist.");
+
+  const playlistName=makeSuggestedPlaylistName(episodeDetails);
+  progressStatus.textContent="Creando playlist...";
+  createdPlaylist=await createPlaylist(token,playlistName);
+  progressStatus.textContent="Agregando "+foundUris.length+" canciones...";
+  try{
+   await addTracks(token,createdPlaylist.id,foundUris);
+  }catch(addErr){
+   const message=isRateLimitError(addErr)?showRateLimitMessage(addErr):addErr.message;
+   resultHeader.innerHTML='<div class="warning-box"><strong>La playlist se creó, pero Spotify detuvo la carga de canciones.</strong><br>'+escapeHtml(message)+'<br>La playlist puede haber quedado incompleta. <a href="'+escapeHtml(createdPlaylist.url)+'" target="_blank" rel="noopener noreferrer">Abrir playlist en Spotify →</a></div>';
+   progressStatus.textContent="Carga detenida. No se enviarán más solicitudes.";
+   return;
+  }
+  const episodeSummary=episodeFailures.length
+   ?'<div class="warning-box"><strong>Episodios que no se pudieron leer: '+episodeFailures.length+'</strong><br>'+episodeFailures.map(x=>escapeHtml(x.show+" / "+x.episode+": "+x.error)).join("<br>")+'</div>'
+   :'<div class="success-box">Todos los episodios enviados se pudieron leer.</div>';
+  const playlistSummary=episodeSummary+'<div class="success-box">Playlist creada: <strong>'+escapeHtml(playlistName)+'</strong><br>Episodios leídos: <strong>'+episodeDetails.length+'</strong> de '+episodes.length+'.<br>Encontrados y agregados: <strong>'+foundUris.length+'</strong> de <strong>'+allTracks.length+'</strong> temas.<br>'+(missingCount?'No encontrados: <strong>'+missingCount+'</strong><br>':"")+(ambiguousCount?'Coincidencias ambiguas: <strong>'+ambiguousCount+'</strong><br>':"")+'<a href="'+escapeHtml(createdPlaylist.url)+'" target="_blank" rel="noopener noreferrer">Abrir playlist en Spotify →</a></div>';
+  resultHeader.innerHTML=playlistSummary;renderTrackResults(trackResults,episodeFailures);
+  newPlaylistBtn.style.display="block";progressStatus.textContent="¡Listo!";
+ }catch(err){
+  const message=isRateLimitError(err)?showRateLimitMessage(err):(err.message||String(err));
+  if(createdPlaylist){
+   resultHeader.innerHTML='<div class="warning-box">La playlist ya fue creada, pero ocurrió un error posterior: '+escapeHtml(message)+'<br><a href="'+escapeHtml(createdPlaylist.url)+'" target="_blank" rel="noopener noreferrer">Abrir playlist en Spotify →</a></div>';
+  }else{
+   resultHeader.innerHTML='<div class="error-box">Error: '+escapeHtml(message)+'</div>';
+  }
+  progressStatus.textContent="No se pudo completar la conversión.";
+ }finally{
+  createBtn.disabled=false;
+ }
+});
+
+newPlaylistBtn.addEventListener("click",()=>{
+ ntsUrlInput.value="";resultHeader.innerHTML="";trackLog.innerHTML="";resultStats.style.display="none";resultLists.innerHTML="";diagnosticRecords=[];diagnosticSection.style.display="none";diagnosticContent.innerHTML="";
+ resultCard.style.display="none";newPlaylistBtn.style.display="none";
+ progressStatus.textContent="";createBtn.disabled=false;
+ window.scrollTo({top:0,behavior:"smooth"});ntsUrlInput.focus();
+});
+
+(async function init(){
+ try{await handleOAuthCallback();}
+ catch(err){authStatus.textContent="Error de autenticación: "+err.message;}
+ finally{
+  updateUiState();
+  if(getValidToken())authStatus.textContent="";
+ }
+})();
+
+})();
+</script>
+</body>
+</html>
