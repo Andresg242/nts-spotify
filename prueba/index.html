@@ -100,7 +100,7 @@ function storageRemove(key){try{window.localStorage.removeItem(key);return true;
 const authSection=$("authSection"),appSection=$("appSection");
 const clientIdInput=$("clientIdInput"),loginBtn=$("loginBtn");
 const logoutBtn=$("logoutBtn"),authStatus=$("authStatus");
-  const ntsUrlInput=$("ntsUrlInput"),createBtn=$("createBtn");
+const ntsUrlInput=$("ntsUrlInput"),createBtn=$("createBtn");
 const progressStatus=$("progressStatus"),resultCard=$("resultCard");
 const resultHeader=$("resultHeader"),trackLog=$("trackLog");
 const newPlaylistBtn=$("newPlaylistBtn");
@@ -279,32 +279,54 @@ async function fetchNtsEpisodeDate(show,episode){
 }
 function normalizeText(value){
  return String(value||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")
-  .replace(/[’‘`´]/g,"'").replace(/&/g," and ").replace(/[()[\]{}.,:;!?'"“”]/g," ")
-  .replace(/[-_/\\]/g," ").replace(/\s+/g," ").trim();
+  .replace(/[’‘`´]/g,"'").replace(/&/g," and ").replace(/[^a-z0-9]+/g," ").replace(/\s+/g," ").trim();
 }
-function normalizeTrackKey(artist,title){
- return normalizeText(artist)+"|"+normalizeText(title);
-}
+function normalizeCompact(value){return normalizeText(value).replace(/\s+/g,"");}
+function normalizeTrackKey(artist,title){return normalizeText(artist)+"|"+normalizeText(title);}
 function artistMatch(requested,candidateArtists){
- const wanted=normalizeText(requested);
- const names=candidateArtists.map(a=>normalizeText(a.name));
+ const wanted=normalizeText(requested),compact=normalizeCompact(requested);
+ const names=(candidateArtists||[]).map(a=>normalizeText(a.name));
  if(names.includes(wanted))return true;
- if(normalizeText(candidateArtists.map(a=>a.name).join(" "))===wanted)return true;
- return false;
+ if(normalizeText((candidateArtists||[]).map(a=>a.name).join(" "))===wanted)return true;
+ // Permite diferencias de espacios/puntuación, por ejemplo “23 Degrees” / “23degrees”.
+ return (candidateArtists||[]).some(a=>normalizeCompact(a.name)===compact);
 }
-function chooseExactSpotifyMatch(requestedArtist,requestedTitle,items){
+const VERSION_MARKERS=/\b(live|remaster(?:ed)?|extended|long version|short version|radio edit|single edit|album version|demo|acoustic|instrumental|mono|stereo|session|alternate take|re recorded)\b/i;
+function hasExplicitVersion(value){return VERSION_MARKERS.test(String(value||""));}
+function baseVersionTitle(value){
+ return normalizeText(String(value||"")
+  .replace(/\s*[-–—:]\s*(?:\d{4}\s+)?(?:live|\d{4}\s+remaster(?:ed)?|remaster(?:ed)?|extended(?: mix)?|long version|short version|radio edit|single edit|album version|demo|acoustic|instrumental|mono|stereo|session).*$/i,""));
+}
+function isClearlyNonOriginal(item){
+ const text=(String(item?.name||"")+" "+String(item?.album?.name||""));
+ return VERSION_MARKERS.test(text)||/\b(deluxe|anniversary|expanded edition)\b/i.test(text);
+}
+function chooseExactSpotifyMatch(requestedArtist,requestedTitle,items,rawNts){
  const wantedTitle=normalizeText(requestedTitle);
- const matches=[];
- for(const item of items||[]){
-  if(!item||!item.uri||!item.name)continue;
-  if(normalizeText(item.name)!==wantedTitle)continue;
-     if(!artistMatch(requestedArtist,item.artists||[]))continue;
-  matches.push(item);
+ const all=(items||[]).filter(item=>item&&item.uri&&item.name&&artistMatch(requestedArtist,item.artists||[]));
+ const exact=all.filter(item=>normalizeText(item.name)===wantedTitle);
+ const requestedHasVersion=hasExplicitVersion(requestedTitle);
+ let pool=exact;
+ // Si el pedido no especifica una edición, se pueden evaluar variantes con sufijos de versión.
+ if(!pool.length&&!requestedHasVersion){
+  pool=all.filter(item=>baseVersionTitle(item.name)===baseVersionTitle(requestedTitle));
  }
- const unique=[...new Map(matches.map(x=>[x.uri,x])).values()];
- if(unique.length===1)return {uri:unique[0].uri,ambiguous:false};
- if(unique.length>1)return {uri:null,ambiguous:true};
- return {uri:null,ambiguous:false};
+ const unique=[...new Map(pool.map(x=>[x.uri,x])).values()];
+ if(unique.length===1)return {uri:unique[0].uri,ambiguous:false,selectionReason:exact.length?"coincidencia exacta":"única variante compatible"};
+ if(unique.length>1){
+  const isrc=String(rawNts?.isrc_id||rawNts?.isrc||"").replace(/[^a-z0-9]/gi,"").toUpperCase();
+  if(isrc){
+   const byIsrc=unique.filter(item=>String(item.external_ids?.isrc||"").replace(/[^a-z0-9]/gi,"").toUpperCase()===isrc);
+   if(byIsrc.length===1)return {uri:byIsrc[0].uri,ambiguous:false,selectionReason:"ISRC coincidente"};
+  }
+  // Elegir original solo cuando queda un único candidato sin indicadores de edición/versión.
+  if(!requestedHasVersion){
+   const originals=unique.filter(item=>!isClearlyNonOriginal(item));
+   if(originals.length===1)return {uri:originals[0].uri,ambiguous:false,selectionReason:"versión original preferida"};
+  }
+  return {uri:null,ambiguous:true,selectionReason:"varias versiones compatibles sin una original identificable"};
+ }
+ return {uri:null,ambiguous:false,selectionReason:"sin coincidencia suficientemente segura"};
 }
 async function spotifyFetch(token,url,options={}){
  const method=options.method||"GET";
@@ -325,16 +347,16 @@ async function spotifyFetch(token,url,options={}){
 }
 function candidatesUrl(items,uri){const item=(items||[]).find(x=>x.uri===uri);return item?.external_urls?.spotify||null;}
 async function searchTrack(token,artist,title,rawNts){
- const query='track:"'+title.replace(/"/g," ")+'" artist:"'+artist.replace(/"/g," ")+'"';
- const params=new URLSearchParams({q:query,type:"track",limit:"10"});
+  const query='track:"'+title.replace(/"/g," ")+'" artist:"'+artist.replace(/"/g," ")+'"';
+   const params=new URLSearchParams({q:query,type:"track",limit:"10"});
  const url="https://api.spotify.com/v1/search?"+params;
  const data=await spotifyFetch(token,url);
  const items=data?.tracks?.items||[];
- const result=chooseExactSpotifyMatch(artist,title,items);
+ const result=chooseExactSpotifyMatch(artist,title,items,rawNts);
  const candidates=items.map(item=>({
   id:item.id||null,name:item.name||"",artists:(item.artists||[]).map(a=>a.name),
   album:item.album?.name||"",release_date:item.album?.release_date||"",
-  duration_ms:item.duration_ms??null,uri:item.uri||null,
+  duration_ms:item.duration_ms??null,isrc:item.external_ids?.isrc||null,uri:item.uri||null,
   spotify_url:item.external_urls?.spotify||null,
   exact_title:normalizeText(item.name)===normalizeText(title),
   exact_artist:artistMatch(artist,item.artists||[])
@@ -344,7 +366,8 @@ async function searchTrack(token,artist,title,rawNts){
   spotifyUrl:candidatesUrl(items,result.uri),
   total:Number(data?.tracks?.total??items.length),returned:items.length,candidates,
   rawNts:rawNts??null,
-  classification:result.uri?"coincidencia exacta aceptada":result.ambiguous?"varias coincidencias exactas; requiere revisión":(Number(data?.tracks?.total??items.length)===0?"Spotify devolvió cero resultados":"Spotify devolvió candidatos, pero ninguno superó el filtro exacto")
+  selectionReason:result.selectionReason||null,
+  classification:result.uri?(result.selectionReason==="versión original preferida"?"versión original seleccionada":result.selectionReason==="ISRC coincidente"?"coincidencia confirmada por ISRC":"coincidencia exacta aceptada"):result.ambiguous?"varias versiones compatibles; requiere revisión":(Number(data?.tracks?.total??items.length)===0?"Spotify devolvió cero resultados":"Spotify devolvió candidatos, pero ninguno superó el filtro seguro")
  };
 }
 async function createPlaylist(token,name){
@@ -426,7 +449,6 @@ copyDiagnosticsBtn.addEventListener("click",async()=>{
  try{await navigator.clipboard.writeText(text);progressStatus.textContent="Diagnóstico copiado.";}
  catch(e){progressStatus.textContent="No se pudo copiar automáticamente. Abrí los detalles y copiá el texto manualmente.";}
 });
-
 createBtn.addEventListener("click",async()=>{
  let token;
  try{token=await getUsableToken();}
@@ -438,7 +460,7 @@ createBtn.addEventListener("click",async()=>{
  resultCard.style.display="block";resultHeader.innerHTML="";trackLog.innerHTML="";
  resultStats.style.display="none";resultLists.innerHTML="";diagnosticRecords=[];diagnosticSection.style.display="none";diagnosticContent.innerHTML="";
  let createdPlaylist=null;
-   try{
+ try{
   const episodes=[],seen=new Set();
   for(const link of links){
    const ep=parseNtsEpisodeUrl(link),key=episodeIdentity(ep);
@@ -498,7 +520,7 @@ createBtn.addEventListener("click",async()=>{
      renderDiagnostics();throw err;
     }
    }
-   const record={artist:t.artist,title:t.title,episodeIndex:t.episodeIndex,match};trackResults.push(record);diagnosticRecords.push({artist:t.artist,title:t.title,rawNts:t.rawNts,query:match.query||null,endpoint:match.endpoint||"/v1/search",http:match.http||null,market:match.market||"No enviado",total:match.total??null,returned:match.returned??null,classification:match.classification||"",cache:match.cache||null,candidates:match.candidates||[],selectedUri:match.uri||null,spotifyUrl:match.candidates?.find(c=>c.uri===match.uri)?.spotify_url||null});
+   const record={artist:t.artist,title:t.title,episodeIndex:t.episodeIndex,match};trackResults.push(record);diagnosticRecords.push({artist:t.artist,title:t.title,rawNts:t.rawNts,query:match.query||null,endpoint:match.endpoint||"/v1/search",http:match.http||null,market:match.market||"No enviado",total:match.total??null,returned:match.returned??null,classification:match.classification||"",selectionReason:match.selectionReason||null,cache:match.cache||null,candidates:match.candidates||[],selectedUri:match.uri||null,spotifyUrl:match.candidates?.find(c=>c.uri===match.uri)?.spotify_url||null});
    if(match.uri){
     if(!addedUrisByEpisode.has(t.episodeIndex))addedUrisByEpisode.set(t.episodeIndex,new Set());
     const episodeUris=addedUrisByEpisode.get(t.episodeIndex);
@@ -511,9 +533,10 @@ createBtn.addEventListener("click",async()=>{
    }else if(match.ambiguous){
     ambiguousCount++;appendLog("? "+t.artist+" — "+t.title+" (varias versiones coincidentes; no se eligió ninguna)","missing");
    }else{
-    missingCount++;appendLog("✕ "+t.artist+" — "+t.title+(match.total===0?" (Spotify devolvió cero resultados)":" (hubo candidatos, pero ninguno superó el filtro exacto)"),"missing");
+    missingCount++;appendLog("✕ "+t.artist+" — "+t.title+(match.total===0?" (Spotify devolvió cero resultados)":" (hubo candidatos, pero ninguno superó el filtro seguro)"),"missing");
    }
   }
+     }
   renderTrackResults(trackResults,episodeFailures);
   if(!foundUris.length)throw new Error("No se encontraron canciones con coincidencia exacta. No se creó ninguna playlist.");
 
@@ -568,4 +591,3 @@ newPlaylistBtn.addEventListener("click",()=>{
 </script>
 </body>
 </html>
-  
